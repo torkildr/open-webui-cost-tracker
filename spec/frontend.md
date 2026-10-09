@@ -103,7 +103,7 @@ Svelte 5 runes throughout.
 | `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). |
 | `metric`                   | `cost \| tokens`; client-side except in the `chat` view.      |
 | `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
-| `hidden`                   | Series names hidden via the legend; reset when `view` changes. Not in the URL. |
+| `selected`                 | Series names selected via the legend (empty = all shown); reset when `view` changes. Not in the URL. |
 | `loading`, `error`, `data` | Request state and last successful response.                    |
 
 Behavior:
@@ -123,7 +123,7 @@ Behavior:
   as RFC 3339 instants.
 - `tz` is the browser's IANA timezone, so day/hour buckets match the viewer's
   calendar.
-- The URL is the source of truth for all state except `hidden` (see
+- The URL is the source of truth for all state except `selected` (see
   [Routing](#routing)).
 
 ## Routing
@@ -181,7 +181,14 @@ A thin ECharts wrapper:
 - `day`: a single series built from `rows`.
 - Colors: Open WebUI's analytics palette (Tailwind 500 shades), assigned by
   position in `series_keys`, stable when series are hidden.
-- No legend component; the HTML legend above the chart toggles `hidden`.
+- No legend component; the HTML legend above the chart drives `selected`:
+  - click focuses that series (only it is shown); clicking the sole focused
+    series again shows all;
+  - Shift/Cmd/Ctrl+click adds or removes the series from the selection
+    (starting a selection if none); removing the last one shows all;
+  - unselected items are dimmed, and a "Show all" link clears the selection;
+  - selected names missing from the current data (e.g. after a period change)
+    are ignored, so a stale selection never empties the chart.
 - Axis labels: `M/D` (day) or hour (hourly), via `Intl.DateTimeFormat`.
 - Tooltip: date header, non-zero series sorted by value, total.
 - Zoom: `inside` data zoom on Ctrl/⌘ + wheel only, so page scrolling is never

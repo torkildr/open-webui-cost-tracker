@@ -85,8 +85,9 @@
 	let sortKey = $state<SortKey>(initial.sort);
 	let sortDir = $state<SortDir>(initial.dir);
 
-	// Series hidden via the legend; cleared when the grouping changes.
-	let hidden = $state<Set<string>>(new Set());
+	// Series selected via the legend; empty means all are shown. Cleared when
+	// the view changes.
+	let selected = $state<Set<string>>(new Set());
 
 	let loading = $state(false);
 	let error = $state<string | null>(null);
@@ -136,7 +137,7 @@
 	});
 
 	function applyRoute(r: Route) {
-		if (r.view !== view) hidden = new Set();
+		if (r.view !== view) selected = new Set();
 		view = r.view;
 		period = r.period;
 		customStart = r.from;
@@ -155,7 +156,7 @@
 
 	function onViewChange() {
 		({ sort: sortKey, dir: sortDir } = defaultSort(view));
-		hidden = new Set();
+		selected = new Set();
 	}
 
 	// Reload whenever the query inputs change. Metric only affects the request
@@ -274,12 +275,12 @@
 	function buildTimeOption(
 		times: string[],
 		all: Series[],
-		hide: Set<string>,
+		only: Set<string>,
 		m: Metric,
 		t: ChartTheme
 	) {
 		if (!times.length) return null;
-		const series = all.filter((s) => !hide.has(s.name));
+		const series = only.size ? all.filter((s) => only.has(s.name)) : all;
 		const fmtValue = (v: number) => (m === 'cost' ? formatCost(v) : formatInt(v));
 		const small = { color: t.muted, fontSize: 10 };
 
@@ -345,15 +346,27 @@
 	}
 
 	const chartData = $derived(buildSeries(usage, metric, view as GroupBy));
+	// Ignore selected names that are absent from the current data (e.g. after a
+	// period change), so a stale selection never empties the chart.
+	const active = $derived(
+		new Set(chartData.series.map((s) => s.name).filter((n) => selected.has(n)))
+	);
 	const timeOption = $derived(
-		buildTimeOption(chartData.times, chartData.series, hidden, metric, theme.current)
+		buildTimeOption(chartData.times, chartData.series, active, metric, theme.current)
 	);
 
-	function toggleSeries(name: string) {
-		const next = new Set(hidden);
-		if (!next.delete(name)) next.add(name);
-		hidden = next;
+	// Click focuses one series (again to show all); Shift/Cmd/Ctrl+click adds or
+	// removes it from a multi-selection. An empty selection shows everything.
+	function selectSeries(name: string, e: MouseEvent) {
+		if (e.shiftKey || e.metaKey || e.ctrlKey) {
+			const next = new Set(selected);
+			if (!next.delete(name)) next.add(name);
+			selected = next;
+		} else {
+			selected = active.size === 1 && active.has(name) ? new Set() : new Set([name]);
+		}
 	}
+	const isShown = (name: string) => active.size === 0 || active.has(name);
 	const totals = $derived(view === 'chat' ? chats?.totals : usage?.totals);
 	const totalCost = $derived(totals?.cost ?? 0);
 </script>
@@ -475,14 +488,23 @@
 						{#each chartData.series as s (s.name)}
 							<button
 								type="button"
-								class="flex items-center gap-1.5 transition-opacity hover:text-gray-900 dark:hover:text-white {hidden.has(s.name) ? 'opacity-40' : ''}"
-								aria-pressed={!hidden.has(s.name)}
-								onclick={() => toggleSeries(s.name)}
+								class="flex items-center gap-1.5 select-none transition-opacity hover:text-gray-900 dark:hover:text-white {isShown(s.name) ? '' : 'opacity-40'}"
+								aria-pressed={active.has(s.name)}
+								title="Click to focus · Shift+click to select multiple"
+								onmousedown={(e) => e.shiftKey && e.preventDefault()}
+								onclick={(e) => selectSeries(s.name, e)}
 							>
 								<span class="size-1.5 rounded-full" style="background:{s.color}"></span>
 								<span class="truncate max-w-[12rem]">{s.name}</span>
 							</button>
 						{/each}
+						{#if active.size}
+							<button
+								type="button"
+								class="ml-auto text-gray-400 hover:text-gray-900 dark:hover:text-white"
+								onclick={() => (selected = new Set())}>Show all</button
+							>
+						{/if}
 					</div>
 				{/if}
 				<Chart option={timeOption} height="240px" />

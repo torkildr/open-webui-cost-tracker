@@ -477,7 +477,7 @@ library.
 
 - URLs are shareable, bookmarkable, and survive reload.
 - New view state that should survive reload belongs in `lib/route.ts`.
-- Legend visibility (`hidden`) is intentionally not part of the URL.
+- Legend selection (`selected`) is intentionally not part of the URL.
 - Unknown paths are not errors; they resume the last route.
 
 ---
