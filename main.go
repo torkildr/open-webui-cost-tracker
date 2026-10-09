@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -31,6 +32,11 @@ func main() {
 	if err != nil {
 		slog.Error("configuration", "error", err)
 		os.Exit(1)
+	}
+
+	// `tracker healthcheck`: container HEALTHCHECK for the shell-less image.
+	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
+		os.Exit(healthcheck(cfg))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -71,6 +77,18 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		slog.Error("shutdown", "error", err)
 	}
+}
+
+func healthcheck(cfg config.Config) int {
+	url, err := api.HealthURL(cfg.ListenAddr, cfg.BasePath)
+	if err == nil {
+		err = api.Probe(context.Background(), url)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "unhealthy:", err)
+		return 1
+	}
+	return 0
 }
 
 // connect waits for the database to become reachable, tolerating a slow

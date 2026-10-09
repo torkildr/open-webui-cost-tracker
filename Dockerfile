@@ -32,4 +32,8 @@ FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=backend /out/tracker /tracker
 ENV LISTEN_ADDR=:8080
 EXPOSE 8080
+# No shell or curl in distroless: the binary probes its own /api/health
+# (which also pings the database). start-period covers the startup DB retries.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+	CMD ["/tracker", "healthcheck"]
 ENTRYPOINT ["/tracker"]

@@ -55,7 +55,8 @@ test: ## All tests in containers: Go (SQL against the mock Postgres) + frontend
 	$(DEV) run --rm -e TEST_DATABASE_URL=$(TEST_DB) api go test -count=1 ./...
 	$(DEV) run --rm --no-deps web sh -c '[ node_modules/.package-lock.json -nt package-lock.json ] || npm install --no-audit --no-fund; npm test'
 
+# Podman's default OCI image format drops HEALTHCHECK; use the Docker format.
 image: ## Build the production image
-	$(ENGINE) build -t $(IMAGE) .
+	$(ENGINE) build $(if $(filter podman,$(ENGINE)),--format docker) -t $(IMAGE) .
 
 .PHONY: help dev up down logs psql seed reset mock-sql reseed nuke check test image

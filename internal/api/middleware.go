@@ -15,14 +15,18 @@ func (s *Server) user(r *http.Request) string {
 	return r.Header.Get(s.cfg.AuthHeader)
 }
 
-// authHeader enforces the presence of the upstream auth proxy header. When no
-// header is configured the middleware is a no-op (rely on network isolation).
+// authHeader enforces the presence of the upstream auth proxy header, except
+// for the health endpoint. When no header is configured the middleware is a
+// no-op (rely on network isolation).
 func (s *Server) authHeader(next http.Handler) http.Handler {
 	if s.cfg.AuthHeader == "" {
 		return next
 	}
+	health := s.cfg.BasePath + "/api/health"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.user(r) == "" && s.cfg.AuthHeaderRequired {
+		// Health is exempt so container/proxy probes work without the
+		// identity header; it reveals nothing beyond up/down.
+		if s.user(r) == "" && s.cfg.AuthHeaderRequired && r.URL.Path != health {
 			writeError(w, http.StatusUnauthorized, "missing auth header "+s.cfg.AuthHeader)
 			return
 		}

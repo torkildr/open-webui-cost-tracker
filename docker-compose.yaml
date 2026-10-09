@@ -11,4 +11,12 @@ services:
       AUTH_HEADER_REQUIRED: ${AUTH_HEADER_REQUIRED:-true}
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-UTC}
       MAX_SERIES: ${MAX_SERIES:-8}
+    # Same as the image HEALTHCHECK; repeated so it also applies to images
+    # built without it (e.g. Podman's OCI format).
+    healthcheck:
+      test: ['CMD', '/tracker', 'healthcheck']
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     restart: unless-stopped

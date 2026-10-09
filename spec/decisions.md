@@ -542,6 +542,33 @@ spacing proportional to time.
 
 ---
 
+## D22. Self-probing container healthcheck
+
+**Context.** The distroless runtime has no shell, `curl`, or `wget`, so no
+`HEALTHCHECK` was possible. `/api/health` also sat behind the `AUTH_HEADER`
+check, so any probe without an identity got `401`, and Podman's default OCI
+build format silently drops `HEALTHCHECK`.
+
+**Decision.** `tracker healthcheck` requests the process's own
+`/api/health` (from `LISTEN_ADDR` and `BASE_PATH`) and exits `0`/`1`; the
+image declares it as `HEALTHCHECK` and `docker-compose.yaml` repeats it.
+`/api/health` is exempt from the auth check and bounds its database ping to
+2 s. `make image` builds with `--format docker` under Podman.
+
+**Rationale.** Reusing the binary adds no files or dependencies to the image
+and keeps the probe in sync with configuration. Health exposes only up/down,
+so exempting it from auth costs nothing and is what probes need.
+
+**Consequences.**
+
+- "Healthy" includes database reachability. Fine for Docker/compose status;
+  orchestrators with restart-on-failure liveness probes should probe
+  readiness instead (documented in [configuration.md](configuration.md)).
+- Anyone who can reach the port can learn whether the service and its
+  database are up.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -562,9 +589,7 @@ Tracked as potential future work; none are required for the MVP.
 7. **Schema-drift detection.** A startup check for the expected `chat_message`
    columns would turn a cryptic query error into a clear message after an
    upstream migration.
-8. **Container healthcheck.** The distroless image has no shell or HTTP
-   client, so compose cannot healthcheck it. A `-healthcheck` flag on the
-   binary would allow it.
+8. ~~**Container healthcheck.**~~ Done in D22.
 9. **Duplicate user names.** Time-series legends use row labels; two users
    with the same display name would be indistinguishable in the chart.
 10. **Avatars.** Open WebUI shows model and user images

@@ -77,7 +77,7 @@ validate JWTs, sessions, or passwords.
 Given `AUTH_HEADER=X-Auth-Request-Email`:
 
 1. The proxy authenticates the user and adds the header to the upstream
-   request.
+   request. `GET /api/health` is exempt so probes need no identity.
 2. The tracker requires the header to be present (`401` otherwise, when
    `AUTH_HEADER_REQUIRED=true`).
 3. The identity is included in the access log line for every request.
@@ -100,6 +100,14 @@ Common header names: `X-Forwarded-User`, `X-Forwarded-Email`,
 - `docker-compose.yaml` reads `DATABASE_URL` from the environment/`.env` and
   publishes `${PORT:-8080}`.
 - `AUTH_HEADER_REQUIRED=true` is the compose default.
-- Health check target: `GET /api/health` (also pings the database).
+- Health: the image has a `HEALTHCHECK` running `/tracker healthcheck`, which
+  requests its own `GET {BASE_PATH}/api/health` (derived from `LISTEN_ADDR`
+  and `BASE_PATH`; wildcard hosts are probed on loopback) and exits `0`/`1`.
+  `docker-compose.yaml` repeats it, because Podman's default OCI image format
+  drops `HEALTHCHECK` (`make image` builds with `--format docker`). The check
+  includes the database, so the container reports `unhealthy` while the
+  database is unreachable; for Kubernetes, use an `httpGet` readiness probe on
+  the same path rather than a liveness probe, to avoid restart loops during
+  database outages.
 - The service performs no writes, so it is safe to point at a replica if one
   exists.

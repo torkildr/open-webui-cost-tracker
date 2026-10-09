@@ -24,10 +24,12 @@ Time values accept:
 
 ## `GET /api/health`
 
-Liveness plus a database ping.
+Liveness plus a database ping, bounded to 2 s so probes get a prompt answer.
+**Exempt from the `AUTH_HEADER` check**, so container, proxy, and orchestrator
+probes work without an identity; it reveals nothing beyond up/down.
 
 - `200 {"status":"ok"}`
-- `503 {"error":"database unavailable"}`
+- `503 {"error":"database unavailable"}` (also when the ping exceeds 2 s)
 
 ## `GET /api/meta`
 

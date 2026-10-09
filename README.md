@@ -181,4 +181,6 @@ docker run --rm -p 8080:8080 \
 ```
 
 The image runs as a non-root user and contains only the static binary (with the
-frontend embedded) plus CA certificates.
+frontend embedded) plus CA certificates. It has a `HEALTHCHECK`
+(`/tracker healthcheck`, probing `/api/health` including the database), so
+`docker ps` shows `healthy`/`unhealthy`.

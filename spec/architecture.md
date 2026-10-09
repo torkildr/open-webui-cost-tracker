@@ -37,8 +37,8 @@ Execution order per request, outermost first:
    `duration`, `user`) and captures the status code.
 3. **withTimeout** — wraps the request context with `QUERY_TIMEOUT`
    (default `30s`), bounding DB work.
-4. **authHeader** — if `AUTH_HEADER` is configured, requires it. This is the
-   *only* auth check. `logRequests` reads the same header directly for the
+4. **authHeader** — if `AUTH_HEADER` is configured, requires it (except for
+   `/api/health`). This is the *only* auth check. `logRequests` reads the same header directly for the
    `user` field.
 5. **base** — only when `BASE_PATH` is set: an outer `ServeMux` that strips
    the prefix (`http.StripPrefix`), redirects the bare prefix to its trailing
@@ -105,6 +105,8 @@ Key details:
 - `CGO_ENABLED=0` plus pure-Go `pgx` yields a static binary.
 - `time/tzdata` is imported so `time.LoadLocation` works without OS tzdata.
 - The runtime image runs as the distroless `nonroot` user.
+- `HEALTHCHECK CMD ["/tracker", "healthcheck"]`: the binary doubles as its
+  own probe, since distroless has no shell or HTTP client (D22).
 
 **Project convention: build and verify in Docker**, not with a host toolchain.
 The host may not have Go/Node installed.
