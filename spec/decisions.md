@@ -97,8 +97,8 @@ chain small.
 
 - Handlers and middleware are hand-written (logging, recovery, timeout,
   header auth) — about 200 lines total.
-- Go 1.23+ required (language version in `go.mod`); the build toolchain is
-  newer, see D13.
+- Go 1.25+ required (language version in `go.mod`, raised by pgx 5.11); the
+  build toolchain is newer, see D13 and D14.
 - JSON encoding uses `encoding/json` with struct tags; response shapes are
   duplicated between Go structs and TypeScript types. Keep them in sync when
   the API changes (see [api.md](api.md)).
@@ -148,7 +148,7 @@ uPlot. Svelte compiles away, yielding a small runtime with no virtual DOM.
 
 - The frontend must be built before `go build`. A `web/dist/.gitkeep`
   placeholder keeps Go builds working pre-frontend-build; Vite removes it.
-- The chart bundle is ~583 KB raw / ~197 KB gzipped; acceptable for an internal
+- The chart bundle is ~624 KB raw / ~212 KB gzipped (ECharts 6, see D14); acceptable for an internal
   tool, but code-splitting or uPlot would be the lever if latency matters.
 - The runtime image contains only the binary (which embeds the UI), CA
   certificates, and the embedded tzdata; no shell. `time/tzdata` is imported so
@@ -310,7 +310,30 @@ current `air` requires Go ≥ 1.26.
 required. Raising the `go.mod` directive is a separate step taken only when a
 newer language or stdlib feature is needed.
 
-**Consequences.** Runtime image grew from ~13.7 MB to ~14.6 MB.
+**Consequences.** Runtime image grew from ~13.7 MB to ~14.6 MB. The `go.mod`
+directive was later raised to 1.25 by D14.
+
+---
+
+## D14. Dependency refresh (October 2026)
+
+**Context.** Vite 5 was out of support, Node 22 in maintenance, and pgx and
+ECharts a major/minor line behind.
+
+**Decision.** Upgrade to Node 24 (build and dev images), Vite 8 with
+`@sveltejs/vite-plugin-svelte` 7, ECharts 6, and pgx 5.11. TypeScript stays on
+5.x because `svelte-check` does not support TypeScript 7.
+
+**Rationale.** Supported versions with security fixes; no application code
+changes were needed.
+
+**Consequences.**
+
+- pgx 5.11 requires Go 1.25, so the `go.mod` directive moved from 1.23 to
+  1.25 (supersedes the "keep 1.23" part of D13).
+- Vite 8 bundles with Rolldown; config keys under `build.rollupOptions` are
+  now `build.rolldownOptions` if chunking is ever customized.
+- The frontend bundle grew ~15 KB gzipped with ECharts 6.
 
 ---
 

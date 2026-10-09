@@ -75,7 +75,7 @@ sum them would transfer far more data for no benefit.
 The `Dockerfile` is a three-stage build:
 
 ```
-node:22-alpine      ──▶ npm ci && npm run check && npm run build → /app/dist
+node:24-alpine      ──▶ npm ci && npm run check && npm run build → /app/dist
 golang:1.27-alpine  ──▶ go mod download && go vet && go build    → /out/tracker
 distroless/static   ──▶ COPY tracker, ENTRYPOINT       → runtime image (~20 MB)
 ```
@@ -115,7 +115,7 @@ against an existing Open WebUI database.
 needs to be installed on the host besides Docker or Podman.
 
 ```
-Browser :5173 ──▶ web (node:22, Vite HMR) ──/api──▶ api (golang:1.27 + air) ──▶ db (postgres:17, mock schema)
+Browser :5173 ──▶ web (node:24, Vite HMR) ──/api──▶ api (golang:1.27 + air) ──▶ db (postgres:17, mock schema)
                                                      :8080                         :55432
 ```
 
@@ -123,7 +123,7 @@ Browser :5173 ──▶ web (node:22, Vite HMR) ──/api──▶ api (golang:
 | ------- | --------------------- | --------------------------------------------------------------------- |
 | `db`    | `postgres:17-alpine`  | Init scripts in `dev/db/initdb/`: schema, `mock.*` helpers, seed.     |
 | `api`   | `dev/api.Dockerfile`  | Repo bind-mounted at `/src`; `air` (`dev/air.toml`) rebuilds on `.go` changes. |
-| `web`   | `node:22-alpine`      | `web/` bind-mounted; `node_modules` in a named volume; `API_PROXY_TARGET=http://api:8080`. |
+| `web`   | `node:24-alpine`      | `web/` bind-mounted; `node_modules` in a named volume; `API_PROXY_TARGET=http://api:8080`. |
 
 - File watching uses polling (air `poll`, Vite `VITE_USE_POLLING`) because
   bind mounts from a macOS host do not reliably deliver inotify events.

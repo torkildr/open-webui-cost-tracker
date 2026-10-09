@@ -50,7 +50,7 @@ services:
         condition: service_healthy
 
   web:
-    image: docker.io/library/node:22-alpine
+    image: docker.io/library/node:24-alpine
     working_dir: /app
     # Reinstall only when package-lock.json is newer than the installed tree.
     command: >-
