@@ -36,7 +36,12 @@ services:
       context: .
       dockerfile: dev/api.Dockerfile
     environment:
-      DATABASE_URL: postgresql://openwebui:password@db:5432/openwebui
+      # Split variables (as Open WebUI names them); DATABASE_URL also works.
+      DATABASE_HOST: db
+      DATABASE_USER: openwebui
+      DATABASE_PASSWORD: password
+      DATABASE_NAME: openwebui
+      DATABASE_SSLMODE: disable
       BASE_PATH: ${BASE_PATH:-}
       AUTH_HEADER: ${AUTH_HEADER:-}
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-UTC}

@@ -59,7 +59,9 @@ All configuration is via environment variables:
 
 | Variable               | Default  | Description                                                        |
 | ---------------------- | -------- | ------------------------------------------------------------------ |
-| `DATABASE_URL`         | —        | **Required.** Postgres DSN, e.g. `postgresql://user:pass@host/db`. |
+| `DATABASE_URL`         | —        | Postgres DSN, e.g. `postgresql://user:pass@host/db`.               |
+| `DATABASE_HOST`, `_PORT`, `_USER`, `_PASSWORD`, `_NAME` | — | Split alternative, named as in Open WebUI; override parts of `DATABASE_URL`. One of the two is required. |
+| `DATABASE_SSLMODE`, `DATABASE_SCHEMA` | — | `sslmode`; schema of Open WebUI's tables (`search_path`). |
 | `LISTEN_ADDR`          | `:8080`  | HTTP bind address.                                                 |
 | `BASE_PATH`            | —        | URL prefix to serve under, e.g. `/cost` (proxy keeps the prefix).  |
 | `AUTH_HEADER`          | —        | Header set by your auth proxy; empty disables the check.           |
@@ -166,7 +168,7 @@ make image   # production image (runs checks, Go unit tests and Vitest)
 ## Docker
 
 ```sh
-cp .env.example .env   # set DATABASE_URL (and AUTH_HEADER)
+cp .env.example .env   # set DATABASE_URL or DATABASE_* (and AUTH_HEADER)
 docker compose up --build   # against a real Open WebUI database
 ```
 

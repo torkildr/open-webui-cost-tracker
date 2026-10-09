@@ -32,15 +32,15 @@ func TestNormalizeBasePath(t *testing.T) {
 }
 
 func TestLoad(t *testing.T) {
-	t.Run("requires DATABASE_URL", func(t *testing.T) {
-		t.Setenv("DATABASE_URL", "")
+	t.Run("requires a database", func(t *testing.T) {
+		setDBEnv(t, nil)
 		if _, err := Load(); err == nil {
 			t.Fatal("want error")
 		}
 	})
 
 	t.Run("defaults", func(t *testing.T) {
-		t.Setenv("DATABASE_URL", "postgres://x")
+		setDBEnv(t, map[string]string{"DATABASE_URL": "postgres://x"})
 		for _, k := range []string{"LISTEN_ADDR", "BASE_PATH", "AUTH_HEADER", "AUTH_HEADER_REQUIRED", "DEFAULT_TIMEZONE", "QUERY_TIMEOUT", "MAX_SERIES"} {
 			t.Setenv(k, "")
 		}
@@ -55,7 +55,7 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("auth header implies required", func(t *testing.T) {
-		t.Setenv("DATABASE_URL", "postgres://x")
+		setDBEnv(t, map[string]string{"DATABASE_URL": "postgres://x"})
 		t.Setenv("AUTH_HEADER", "X-User")
 		t.Setenv("AUTH_HEADER_REQUIRED", "")
 		cfg, _ := Load()
@@ -65,7 +65,7 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("invalid optional values fall back", func(t *testing.T) {
-		t.Setenv("DATABASE_URL", "postgres://x")
+		setDBEnv(t, map[string]string{"DATABASE_URL": "postgres://x"})
 		t.Setenv("QUERY_TIMEOUT", "soon")
 		t.Setenv("MAX_SERIES", "many")
 		t.Setenv("AUTH_HEADER_REQUIRED", "maybe")
@@ -80,7 +80,7 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("max series floor", func(t *testing.T) {
-		t.Setenv("DATABASE_URL", "postgres://x")
+		setDBEnv(t, map[string]string{"DATABASE_URL": "postgres://x"})
 		t.Setenv("MAX_SERIES", "0")
 		cfg, _ := Load()
 		if cfg.MaxSeries != 1 {
@@ -89,7 +89,7 @@ func TestLoad(t *testing.T) {
 	})
 
 	t.Run("invalid base path is fatal", func(t *testing.T) {
-		t.Setenv("DATABASE_URL", "postgres://x")
+		setDBEnv(t, map[string]string{"DATABASE_URL": "postgres://x"})
 		t.Setenv("BASE_PATH", "/../etc")
 		if _, err := Load(); err == nil {
 			t.Fatal("want error")

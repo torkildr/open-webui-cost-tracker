@@ -12,6 +12,9 @@ import (
 // Config holds runtime configuration, sourced entirely from environment
 // variables so the binary stays container-friendly.
 type Config struct {
+	// DatabaseURL is the effective Postgres DSN, assembled from DATABASE_URL
+	// and the DATABASE_* variables (see database.go). It contains the password:
+	// never log it.
 	DatabaseURL string
 	ListenAddr  string
 
@@ -37,7 +40,6 @@ type Config struct {
 
 func Load() (Config, error) {
 	cfg := Config{
-		DatabaseURL:        os.Getenv("DATABASE_URL"),
 		ListenAddr:         getenv("LISTEN_ADDR", ":8080"),
 		BasePath:           os.Getenv("BASE_PATH"),
 		AuthHeader:         os.Getenv("AUTH_HEADER"),
@@ -47,9 +49,11 @@ func Load() (Config, error) {
 		MaxSeries:          getint("MAX_SERIES", 8),
 	}
 
-	if cfg.DatabaseURL == "" {
-		return cfg, fmt.Errorf("DATABASE_URL is required")
+	dsn, err := databaseURL()
+	if err != nil {
+		return cfg, err
 	}
+	cfg.DatabaseURL = dsn
 	basePath, err := normalizeBasePath(cfg.BasePath)
 	if err != nil {
 		return cfg, err

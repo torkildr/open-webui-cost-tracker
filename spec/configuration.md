@@ -5,7 +5,15 @@ The binary is otherwise stateless.
 
 | Variable               | Default  | Description                                                                 |
 | ---------------------- | -------- | --------------------------------------------------------------------------- |
-| `DATABASE_URL`         | —        | **Required.** Postgres DSN for the Open WebUI database.                     |
+| `DATABASE_URL`         | —        | Postgres DSN for the Open WebUI database. This or `DATABASE_HOST` is required. |
+| `DATABASE_HOST`        | —        | Split connection variables, named as in Open WebUI; each overrides that part of `DATABASE_URL`. See [Database connection](#database-connection). |
+| `DATABASE_PORT`        | `5432`   | 〃                                                                          |
+| `DATABASE_USER`        | —        | 〃                                                                          |
+| `DATABASE_PASSWORD`    | —        | 〃 (no URL-escaping needed)                                                 |
+| `DATABASE_NAME`        | —        | 〃                                                                          |
+| `DATABASE_SSLMODE`     | —        | `sslmode` (`disable`, `require`, `verify-full`, …). Tracker addition.       |
+| `DATABASE_SCHEMA`      | —        | Schema holding Open WebUI's tables (sets `search_path`), as in Open WebUI.  |
+| `DATABASE_TYPE`        | —        | Accepted for Open WebUI compatibility; must be `postgres`/`postgresql`.     |
 | `LISTEN_ADDR`          | `:8080`  | HTTP bind address.                                                          |
 | `BASE_PATH`            | *(empty)*| URL prefix to serve under, e.g. `/cost`. See below.                         |
 | `AUTH_HEADER`          | *(empty)*| Header injected by the upstream auth proxy. Empty disables the check.       |
@@ -18,8 +26,8 @@ The binary is otherwise stateless.
 otherwise the check is skipped entirely.
 
 Invalid values for `AUTH_HEADER_REQUIRED`, `MAX_SERIES`, `QUERY_TIMEOUT` fall
-back to their defaults rather than failing startup. A missing `DATABASE_URL` or an
-invalid `BASE_PATH` is fatal.
+back to their defaults rather than failing startup. Missing or invalid database
+settings and an invalid `BASE_PATH` are fatal.
 
 ## `BASE_PATH`
 
@@ -47,15 +55,44 @@ location /cost/ {
 }
 ```
 
-## `DATABASE_URL`
+## Database connection
 
-This is the same variable Open WebUI uses; you can copy its value. Examples:
+Assembled in `internal/config/database.go`. The variable names are Open
+WebUI's, so its configuration can be copied as-is.
 
-```
-postgresql://openwebui:secret@localhost:5432/openwebui
-postgresql://openwebui:secret@host.docker.internal:5432/openwebui   # container -> host
-postgresql://user:pass@db.internal:5432/openwebui?sslmode=require
-```
+- **`DATABASE_URL`** alone, e.g.
+
+  ```
+  postgresql://openwebui:secret@localhost:5432/openwebui
+  postgresql://openwebui:secret@host.docker.internal:5432/openwebui   # container -> host
+  postgresql://user:pass@db.internal:5432/openwebui?sslmode=require
+  ```
+
+  A libpq keyword/value DSN (`host=… dbname=…`) is also accepted, but only on
+  its own.
+- **Split variables** alone: `DATABASE_HOST` (required in this mode),
+  `DATABASE_PORT` (default `5432`), `DATABASE_USER`, `DATABASE_PASSWORD`,
+  `DATABASE_NAME`, optionally `DATABASE_SSLMODE`, `DATABASE_SCHEMA`.
+- **Both**: `DATABASE_URL` is the base and every split variable that is set
+  replaces that component, e.g. a URL without a password plus
+  `DATABASE_PASSWORD` from a secret store. Open WebUI itself only uses the
+  split variables when *all* of them are set (then replacing the URL), which
+  this behavior includes.
+
+Details:
+
+- Values are URL-escaped when assembled, so passwords may contain `@ : / ? #`
+  etc. (Open WebUI does not escape them.)
+- `DATABASE_SCHEMA` is sent as the `search_path` runtime parameter, so the
+  tracker's unqualified table names (`chat_message`, `"user"`) resolve in that
+  schema. Without it, a non-`public` Open WebUI schema fails with
+  "relation does not exist".
+- `DATABASE_TYPE` other than `postgres`/`postgresql` (e.g. Open WebUI's
+  `sqlite`) is rejected at startup, as is a non-Postgres URL scheme.
+- pgx also honors the standard libpq variables (`PGHOST`, `PGSSLMODE`, …) as
+  defaults for anything not set above.
+- The assembled DSN contains the password; it is never logged, and config
+  errors do not echo it.
 
 The tracker needs only `SELECT` on `chat_message` (and `user`, only when
 `groupBy=user`, for display names). A dedicated read-only role is recommended:
@@ -63,7 +100,7 @@ The tracker needs only `SELECT` on `chat_message` (and `user`, only when
 ```sql
 CREATE ROLE cost_tracker LOGIN PASSWORD '...';
 GRANT CONNECT ON DATABASE openwebui TO cost_tracker;
-GRANT USAGE ON SCHEMA public TO cost_tracker;
+GRANT USAGE ON SCHEMA public TO cost_tracker;   -- or DATABASE_SCHEMA
 GRANT SELECT ON TABLE chat_message TO cost_tracker;
 GRANT SELECT ON TABLE "user" TO cost_tracker;   -- for groupBy=user labels
 ```
@@ -97,8 +134,8 @@ Common header names: `X-Forwarded-User`, `X-Forwarded-Email`,
 
 ## Deployment notes
 
-- `docker-compose.yaml` reads `DATABASE_URL` from the environment/`.env` and
-  publishes `${PORT:-8080}`.
+- `docker-compose.yaml` passes `DATABASE_URL` and the split `DATABASE_*`
+  variables from the environment/`.env` and publishes `${PORT:-8080}`.
 - `AUTH_HEADER_REQUIRED=true` is the compose default.
 - Health: the image has a `HEALTHCHECK` running `/tracker healthcheck`, which
   requests its own `GET {BASE_PATH}/api/health` (derived from `LISTEN_ADDR`

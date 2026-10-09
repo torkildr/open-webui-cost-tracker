@@ -569,6 +569,35 @@ so exempting it from auth costs nothing and is what probes need.
 
 ---
 
+## D23. Split database connection variables
+
+**Context.** Only `DATABASE_URL` was supported. Operators often keep the
+password in a separate secret, URL-escaping passwords is error-prone, and Open
+WebUI already defines split variables (`DATABASE_TYPE`, `_HOST`, `_PORT`,
+`_USER`, `_PASSWORD`, `_NAME`) plus `DATABASE_SCHEMA`, which the tracker
+ignored, so Open WebUI installs on a non-`public` schema could not work.
+
+**Decision.** Accept Open WebUI's variable names. `DATABASE_URL` is the base
+and each split variable that is set overrides that component; values are
+URL-escaped. Add `DATABASE_SSLMODE`. Map `DATABASE_SCHEMA` to the
+`search_path` runtime parameter. Reject non-Postgres `DATABASE_TYPE` or URL
+schemes at startup.
+
+**Rationale.** Same names mean Open WebUI's config can be reused verbatim.
+Per-component override is a superset of Open WebUI's all-or-nothing rule and
+enables URL-plus-secret setups. `search_path` keeps all SQL unqualified rather
+than threading a schema through every query.
+
+**Consequences.**
+
+- If Open WebUI has `DATABASE_URL` plus only *some* split variables (which
+  Open WebUI ignores), the tracker applies them; configurations diverge only in
+  that unusual case.
+- Keyword/value DSNs cannot be combined with split variables (explicit error).
+- The dev stack connects via the split variables; tests use a URL.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
