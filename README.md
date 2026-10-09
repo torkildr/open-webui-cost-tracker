@@ -86,6 +86,7 @@ SSO/auth proxy; do not expose it directly to the internet without one.
 | `GET /api/summary`    | Totals for the range.                                          |
 | `GET /api/usage`      | Breakdown rows + time series + totals.                         |
 | `GET /api/models`     | Distinct model IDs in the range (for filters).                 |
+| `GET /api/model-image?id=` | Model profile image from Open WebUI's `model` table (raster `data:` URLs only). |
 | `GET /api/chat-distribution` | Histogram + stats of cost/tokens per chat (no chat ids). |
 
 `/api/usage` query parameters:
@@ -129,7 +130,8 @@ make dev     # foreground; or `make up` / `make down`
 Ports are overridable with `WEB_PORT`, `API_PORT`, `DB_PORT`.
 `BASE_PATH=/cost make dev` serves everything under `/cost/`, as in production. Seeding on first
 start is controlled by `MOCK_SEED` (`0` to start empty), `MOCK_SEED_DAYS`,
-`MOCK_SEED_USERS`, `MOCK_SEED_PER_DAY`.
+`MOCK_SEED_USERS`, `MOCK_SEED_PER_DAY`. Dev databases created before the
+`model` table was mocked need `make reseed` for model names and images.
 
 ### Mock data
 
@@ -139,7 +141,7 @@ tracker reads. Helpers in the `mock` schema insert pretend data:
 ```sh
 make seed DAYS=30 PER_DAY=200   # append generated history
 make reseed                     # reapply mock helpers, empty, then seed
-make mock-sql                   # reapply dev/db/initdb/02-mock.sql after editing it
+make mock-sql                   # reapply dev/db/initdb/01-02 (new tables, edited helpers)
 make reset                      # empty all tables
 make nuke                       # drop volumes; DB re-inits on next start
 make psql

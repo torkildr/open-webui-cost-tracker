@@ -54,11 +54,17 @@ func (r *statusRecorder) WriteHeader(code int) {
 	r.ResponseWriter.WriteHeader(code)
 }
 
+// logRequests writes an access log line per request. Successful health
+// probes (every 30s from the container healthcheck) are not logged.
 func (s *Server) logRequests(next http.Handler) http.Handler {
+	health := s.cfg.BasePath + "/api/health"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
+		if r.URL.Path == health && rec.status == http.StatusOK {
+			return
+		}
 		slog.Info("request",
 			"method", r.Method,
 			"path", r.URL.Path,

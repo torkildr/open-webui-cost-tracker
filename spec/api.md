@@ -45,6 +45,20 @@ Static capability discovery for clients.
 }
 ```
 
+## `GET /api/model-image?id=`
+
+A model's profile image, decoded from `meta.profile_image_url` in Open
+WebUI's `model` table. Served only for base64 `data:` URLs whose bytes are
+PNG, JPEG, WebP or GIF (`Content-Type` is sniffed, not taken from the URL),
+up to 2 MiB.
+
+- `200` with the image, `ETag`, `Cache-Control: private, max-age=300`,
+  `X-Content-Type-Options: nosniff` and `Content-Security-Policy:
+  default-src 'none'`; `304` on a matching `If-None-Match`.
+- `404 {"error":"no image"}` for unknown/deleted models, no image, remote
+  URLs, paths, SVG or invalid data.
+- `400` without `id`.
+
 ## `GET /api/models`
 
 Distinct `model_id`s present in the range, for filter menus. Accepts the common

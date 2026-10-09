@@ -598,6 +598,57 @@ than threading a schema through every query.
 
 ---
 
+## D24. Model names and images from the database
+
+**Context.** Model rows showed raw ids (`~anthropic/claude-haiku-latest`)
+while Open WebUI shows display names and profile images. Both live in Open
+WebUI's `model` table: `name`, and `meta.profile_image_url`, usually a base64
+`data:` URL.
+
+**Decision.** Label models with `model.name` via a LEFT JOIN, falling back to
+the id for deleted, unregistered or unnamed models. Serve images from
+`GET /api/model-image?id=`, decoding `data:` URLs only, and only when the
+bytes sniff as PNG, JPEG, WebP or GIF.
+
+**Rationale.** Considered loading images from Open WebUI's own
+`/api/v1/models/model/profile/image` in the browser: it needs a configured
+Open WebUI URL, same-site hosting and a signed-in Open WebUI session. Reading
+the database needs none of that and works however the tracker is hosted.
+Remote image URLs are not followed or redirected to (no third-party requests
+on the viewer's behalf), and SVG is refused since it can carry script. `meta`
+is parsed in Go, so one malformed row cannot fail the query.
+
+**Consequences.**
+
+- Names reflect the current `model` entry, not the name at request time.
+- Models with a remote or SVG image, or a `/static/...` path, show a
+  placeholder where Open WebUI would show the image.
+- Each model row costs one image request (cached `private, max-age=300`,
+  with an ETag); a 404 for models without an image is expected.
+- Duplicate `model` names collide in the legend; selection uses series keys,
+  so only the labels are ambiguous (see open question 9).
+
+---
+
+## D25. Read-only database sessions
+
+**Context.** The tracker only reads, but nothing stopped a bug from writing
+to Open WebUI's database, and operators may connect with Open WebUI's own
+(read-write) credentials.
+
+**Decision.** Set `default_transaction_read_only=on` as a startup parameter
+on every pool connection, after parsing the DSN so it cannot be turned off
+there. Recommend a `SELECT`-only role as the real boundary.
+
+**Rationale.** Zero cost, enforced by Postgres, and works with any role. It
+is not a security control on its own (a session can `SET` it back), hence
+the role recommendation.
+
+**Consequences.** Any write the tracker attempts fails with `25006`; a test
+asserts this. Read replicas, which are read-only anyway, are unaffected.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -619,12 +670,11 @@ Tracked as potential future work; none are required for the MVP.
    columns would turn a cryptic query error into a clear message after an
    upstream migration.
 8. ~~**Container healthcheck.**~~ Done in D22.
-9. **Duplicate user names.** Time-series legends use row labels; two users
-   with the same display name would be indistinguishable in the chart.
-10. **Avatars.** Open WebUI shows model and user images
-    (`/api/v1/models/model/profile/image`, `/api/v1/users/{id}/profile/image`).
-    Same-origin hosting could reuse them; needs Open WebUI's base URL and its
-    auth cookie.
+9. **Duplicate display names.** Time-series legends use row labels; two users
+   or models with the same display name are indistinguishable in the chart
+   (selection is by key, so it still works).
+10. **Avatars.** Model images done in D24. User images
+    (`"user".profile_image_url`) could be served the same way.
 11. **i18n.** Open WebUI is localized; the tracker is English only.
 12. **Small-bucket suppression.** The chat distribution could merge or hide
     buckets below a minimum chat count (k-anonymity style), see D18.

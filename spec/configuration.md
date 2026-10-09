@@ -94,16 +94,25 @@ Details:
 - The assembled DSN contains the password; it is never logged, and config
   errors do not echo it.
 
-The tracker needs only `SELECT` on `chat_message` (and `user`, only when
-`groupBy=user`, for display names). A dedicated read-only role is recommended:
+## Database access is read-only
+
+Every connection sets `default_transaction_read_only=on` as a startup
+parameter (overriding the DSN and role defaults), so Postgres rejects any
+write with SQLSTATE `25006`. That guards against tracker bugs, not against a
+compromised process, which could `SET` it back. The privilege boundary is the
+role: the tracker needs only `SELECT` on `chat_message`, `"user"` (user
+labels) and `model` (model labels and images). A dedicated role is
+recommended:
 
 ```sql
 CREATE ROLE cost_tracker LOGIN PASSWORD '...';
 GRANT CONNECT ON DATABASE openwebui TO cost_tracker;
 GRANT USAGE ON SCHEMA public TO cost_tracker;   -- or DATABASE_SCHEMA
-GRANT SELECT ON TABLE chat_message TO cost_tracker;
-GRANT SELECT ON TABLE "user" TO cost_tracker;   -- for groupBy=user labels
+GRANT SELECT ON TABLE chat_message, "user", model TO cost_tracker;
 ```
+
+Without `SELECT` on `model`, the model view fails with "permission denied".
+Pointing the tracker at a read replica works too.
 
 ## Authentication model
 

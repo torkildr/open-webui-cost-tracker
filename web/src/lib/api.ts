@@ -126,3 +126,8 @@ export function fetchUsage(q: UsageQuery): Promise<UsageResponse> {
 export function fetchChatDistribution(q: ChatDistributionQuery): Promise<ChatDistributionResponse> {
 	return getJSON('api/chat-distribution', { ...q });
 }
+
+/** Profile image from Open WebUI's model table; 404 when there is none. */
+export function modelImageURL(id: string): string {
+	return `api/model-image?${new URLSearchParams({ id })}`;
+}

@@ -20,6 +20,10 @@ func New(ctx context.Context, databaseURL string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
+	// Every session starts read-only, overriding the DSN and role defaults: a
+	// write is rejected by Postgres (SQLSTATE 25006). This guards against
+	// tracker bugs; a SELECT-only role is the actual privilege boundary.
+	cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
 	cfg.MaxConns = 8
 	cfg.MinConns = 1
 	cfg.MaxConnLifetime = time.Hour
@@ -173,8 +177,11 @@ func (s *Store) Breakdown(ctx context.Context, groupBy GroupBy, from, to int64, 
 
 	switch groupBy {
 	case ByModel:
-		keyExpr = `COALESCE(model_id, 'unknown')`
-		labelExpr = keyExpr
+		// Display names come from Open WebUI's model table; deleted or
+		// unnamed models fall back to the ID.
+		keyExpr = `COALESCE(u.model_id, 'unknown')`
+		labelExpr = `COALESCE(NULLIF(m.name, ''), u.model_id, 'unknown')`
+		join = `LEFT JOIN model m ON m.id = u.model_id`
 	case ByUser:
 		keyExpr = `COALESCE(u.user_id, 'unknown')`
 		labelExpr = `COALESCE(NULLIF(usr.name, ''), usr.email, u.user_id, 'unknown')`

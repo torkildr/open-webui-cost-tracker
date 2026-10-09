@@ -20,7 +20,7 @@
 
 The application is a **single static binary**. It has no caches, queues, cron
 jobs, or background workers. Every HTTP request performs its own bounded,
-read-only query.
+read-only query (sessions are forced read-only; see configuration.md).
 
 ## Request flow (backend)
 
@@ -34,7 +34,8 @@ Execution order per request, outermost first:
 
 1. **recoverPanic** — converts panics into `500 {"error":"internal error"}`.
 2. **logRequests** — structured access log (`method`, `path`, `status`,
-   `duration`, `user`) and captures the status code.
+   `duration`, `user`) and captures the status code. Successful
+   `/api/health` probes are not logged; failing ones are.
 3. **withTimeout** — wraps the request context with `QUERY_TIMEOUT`
    (default `30s`), bounding DB work.
 4. **authHeader** — if `AUTH_HEADER` is configured, requires it (except for

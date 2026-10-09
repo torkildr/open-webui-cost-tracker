@@ -4,6 +4,7 @@
 	import {
 		fetchChatDistribution,
 		fetchUsage,
+		modelImageURL,
 		type ChatDistributionResponse,
 		type GroupBy,
 		type GroupRow,
@@ -17,6 +18,7 @@
 		formatTokens
 	} from './lib/format';
 	import { otherColor, seriesColors, theme, type ChartTheme } from './lib/theme.svelte';
+	import { seriesKeyFor } from './lib/series';
 	import { timeBuckets } from './lib/timeline';
 	import {
 		defaultSort,
@@ -92,9 +94,12 @@
 	let sortKey = $state<SortKey>(initial.sort);
 	let sortDir = $state<SortDir>(initial.dir);
 
-	// Series selected via the legend; empty means all are shown. Cleared when
-	// the view changes.
+	// Series keys selected via the legend or table; empty means all are shown.
+	// Cleared when the view changes.
 	let selected = $state<Set<string>>(new Set());
+	// Models whose image 404'd (none, deleted, or not servable); shown as a
+	// placeholder so names stay aligned.
+	let missingImages = $state<Set<string>>(new Set());
 
 	let loading = $state(false);
 	let error = $state<string | null>(null);
@@ -238,6 +243,7 @@
 	}
 
 	interface Series {
+		key: string;
 		name: string;
 		color: string;
 		data: number[];
@@ -260,6 +266,7 @@
 			const byTime = new Map(d.rows.map((r) => [r.key, r]));
 			series = [
 				{
+					key: 'total',
 					name: m === 'cost' ? 'Cost' : 'Tokens',
 					color: seriesColors[0],
 					data: times.map((k) => {
@@ -274,6 +281,7 @@
 			const values = new Map(d.series_keys.map((k) => [k, new Array(times.length).fill(0)]));
 			for (const p of d.timeseries) values.get(p.key)![idx.get(p.time)!] += pick(p);
 			series = d.series_keys.map((k, i) => ({
+				key: k,
 				name: k === 'other' ? 'Other' : (labels.get(k) ?? k),
 				color: k === 'other' ? otherColor : seriesColors[i % seriesColors.length],
 				data: values.get(k)!
@@ -290,7 +298,7 @@
 		t: ChartTheme
 	) {
 		if (!times.length) return null;
-		const series = only.size ? all.filter((s) => only.has(s.name)) : all;
+		const series = only.size ? all.filter((s) => only.has(s.key)) : all;
 		const fmtValue = (v: number) => (m === 'cost' ? formatCost(v) : formatInt(v));
 		const small = { color: t.muted, fontSize: 10 };
 
@@ -359,24 +367,33 @@
 	// Ignore selected names that are absent from the current data (e.g. after a
 	// period change), so a stale selection never empties the chart.
 	const active = $derived(
-		new Set(chartData.series.map((s) => s.name).filter((n) => selected.has(n)))
+		new Set(chartData.series.map((s) => s.key).filter((k) => selected.has(k)))
 	);
+	// Rows are only linked to series when there is a legend to match.
+	const seriesByKey = $derived(
+		chartData.series.length > 1 ? new Map(chartData.series.map((s) => [s.key, s])) : new Map<string, Series>()
+	);
+	const rowSeries = (rowKey: string) =>
+		seriesByKey.get(seriesKeyFor(rowKey, usage?.series_keys ?? []) ?? '') ?? null;
 	const timeOption = $derived(
 		buildTimeOption(chartData.times, chartData.series, active, metric, theme.current)
 	);
 
 	// Click focuses one series (again to show all); Shift/Cmd/Ctrl+click adds or
 	// removes it from a multi-selection. An empty selection shows everything.
-	function selectSeries(name: string, e: MouseEvent) {
+	function selectSeries(key: string, e: MouseEvent) {
 		if (e.shiftKey || e.metaKey || e.ctrlKey) {
 			const next = new Set(selected);
-			if (!next.delete(name)) next.add(name);
+			if (!next.delete(key)) next.add(key);
 			selected = next;
 		} else {
-			selected = active.size === 1 && active.has(name) ? new Set() : new Set([name]);
+			selected = active.size === 1 && active.has(key) ? new Set() : new Set([key]);
 		}
 	}
-	const isShown = (name: string) => active.size === 0 || active.has(name);
+	const isShown = (key: string) => active.size === 0 || active.has(key);
+	const selectHint = 'Click to focus · Shift+click to select multiple';
+	// Keep Shift+click from selecting text.
+	const noShiftSelect = (e: MouseEvent) => e.shiftKey && e.preventDefault();
 	const totals = $derived(view === 'chat' ? chats?.totals : usage?.totals);
 	const totalCost = $derived(totals?.cost ?? 0);
 </script>
@@ -495,14 +512,14 @@
 				</div>
 				{#if chartData.series.length > 1}
 					<div class="flex flex-wrap gap-x-3.5 gap-y-1 mb-2 px-0.5 text-[0.6875rem] text-gray-500 dark:text-gray-400">
-						{#each chartData.series as s (s.name)}
+						{#each chartData.series as s (s.key)}
 							<button
 								type="button"
-								class="flex items-center gap-1.5 select-none transition-opacity hover:text-gray-900 dark:hover:text-white {isShown(s.name) ? '' : 'opacity-40'}"
-								aria-pressed={active.has(s.name)}
-								title="Click to focus · Shift+click to select multiple"
-								onmousedown={(e) => e.shiftKey && e.preventDefault()}
-								onclick={(e) => selectSeries(s.name, e)}
+								class="flex items-center gap-1.5 select-none transition-opacity hover:text-gray-900 dark:hover:text-white {isShown(s.key) ? '' : 'opacity-40'}"
+								aria-pressed={active.has(s.key)}
+								title={selectHint}
+								onmousedown={noShiftSelect}
+								onclick={(e) => selectSeries(s.key, e)}
 							>
 								<span class="size-1.5 rounded-full" style="background:{s.color}"></span>
 								<span class="truncate max-w-[12rem]">{s.name}</span>
@@ -540,12 +557,45 @@
 					</thead>
 					<tbody>
 						{#each rows as row, idx (row.key)}
-							<tr class="text-xs hover:bg-gray-50 dark:hover:bg-gray-850 transition-colors">
+							{@const s = rowSeries(row.key)}
+							<tr
+								class="text-xs hover:bg-gray-50 dark:hover:bg-gray-850 transition-[background-color,opacity] {s
+									? 'cursor-pointer select-none'
+									: ''} {s && !isShown(s.key) ? 'opacity-40' : ''}"
+								title={s ? selectHint : undefined}
+								onmousedown={s ? noShiftSelect : undefined}
+								onclick={s ? (e) => selectSeries(s.key, e) : undefined}
+							>
 								<td class="px-3 py-1 text-gray-400">{idx + 1}</td>
 								<td class="px-3 py-1 font-normal text-gray-900 dark:text-white">
-									<span class="block truncate max-w-[18rem]" title={row.label === row.key ? row.key : `${row.label} (${row.key})`}
-										>{row.label}</span
-									>
+									<div class="flex items-center gap-2 max-w-[20rem]">
+										{#if s}
+											<!-- Keyboard access to the same action as a click on the row. -->
+											<button
+												type="button"
+												class="size-1.5 shrink-0 rounded-full outline-offset-2"
+												style="background:{s.color}"
+												aria-label="Focus {s.name}"
+												aria-pressed={active.has(s.key)}
+											></button>
+										{/if}
+										{#if view === 'model'}
+											{#if row.key === 'unknown' || missingImages.has(row.key)}
+												<span class="size-4 shrink-0 rounded-full bg-gray-100 dark:bg-gray-850"></span>
+											{:else}
+												<img
+													class="size-4 rounded-full object-cover shrink-0"
+													src={modelImageURL(row.key)}
+													alt=""
+													loading="lazy"
+													onerror={() => (missingImages = new Set(missingImages).add(row.key))}
+												/>
+											{/if}
+										{/if}
+										<span class="truncate" title={row.label === row.key ? row.key : `${row.label} (${row.key})`}
+											>{row.label}</span
+										>
+									</div>
 								</td>
 								<td class="px-3 py-1 text-right tabular-nums text-gray-900 dark:text-gray-200"
 									>{formatCost(row.cost)}</td

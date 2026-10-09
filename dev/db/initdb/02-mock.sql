@@ -7,6 +7,7 @@
 --   SELECT mock.add_message('gpt-4o', 'u-01', 1200, 300, 0.0123);
 --   SELECT mock.add_message('llama3.1:8b', p_at => now() - interval '2 days');
 --   SELECT mock.add_message('gpt-4o', p_usage => '{"prompt_tokens": 10, "completion_tokens": 5}');
+--   SELECT mock.add_model('gpt-4o', 'GPT-4o');
 --   SELECT mock.seed(p_days => 30, p_per_day => 200);
 --   SELECT mock.reset();
 
@@ -14,7 +15,10 @@ CREATE SCHEMA IF NOT EXISTS mock;
 
 -- Model catalog used by mock.seed(). Prices are USD per 1M tokens; NULL means
 -- the provider reports no cost (e.g. local Ollama models). `weight` skews how
--- often a model is picked.
+-- often a model is picked. `name` and `image` (meta.profile_image_url) are
+-- what mock.seed() writes to Open WebUI's model table; a NULL name leaves no
+-- row (a deleted model), '' an unnamed one. Images include values the tracker
+-- must refuse to serve (remote URL, SVG).
 CREATE TABLE IF NOT EXISTS mock.model (
 	id        text PRIMARY KEY,
 	price_in  numeric,
@@ -22,18 +26,37 @@ CREATE TABLE IF NOT EXISTS mock.model (
 	ollama    boolean NOT NULL DEFAULT false,
 	weight    int NOT NULL
 );
+ALTER TABLE mock.model ADD COLUMN IF NOT EXISTS name text;
+ALTER TABLE mock.model ADD COLUMN IF NOT EXISTS image text;
 
-INSERT INTO mock.model (id, price_in, price_out, ollama, weight) VALUES
-	('gpt-4o',             2.50, 10.00, false, 30),
-	('gpt-4o-mini',        0.15,  0.60, false, 25),
-	('claude-sonnet-4',    3.00, 15.00, false, 20),
-	('claude-haiku-4',     0.80,  4.00, false, 10),
-	('gemini-2.5-pro',     1.25, 10.00, false,  8),
-	('llama3.1:8b',        NULL,  NULL, true,   5),
-	('qwen2.5-coder:14b',  NULL,  NULL, true,   2)
+INSERT INTO mock.model (id, name, price_in, price_out, ollama, weight, image) VALUES
+	('gpt-4o',             'GPT-4o',          2.50, 10.00, false, 30, 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAbklEQVR42u2XuQ3AMAwDNUI29jAZ1AbcBflsw5KuYMFWd5VA2nEWm0z9ydS9XdBlGS/wsEgE/FMiCv4qEQl/lIiG3yQy4BcJjEBNigQsE94jAQlIACGgT4gQUB9AVDJEKUXUcsQwQUwzxDh1n+cNaG3xPli/CBsAAAAASUVORK5CYII='),
+	('gpt-4o-mini',        'GPT-4o mini',     0.15,  0.60, false, 25, 'https://example.test/gpt-4o-mini.png'),
+	('claude-sonnet-4',    'Claude Sonnet 4', 3.00, 15.00, false, 20, 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAbklEQVR42u2XuQ3AMAwDtWVG8ayZxgbcBflsw5KuYMFWd5VA2lkOm0z9ydS9XdBlGS/wsEgE/FMiCv4qEQl/lIiG3yQy4BcJjEBNigQsE94jAQlIACGgT4gQUB9AVDJEKUXUcsQwQUwzxDh1n+cNM9rFXOGsx5MAAAAASUVORK5CYII='),
+	('claude-haiku-4',     NULL,              0.80,  4.00, false, 10, NULL),
+	('gemini-2.5-pro',     'Gemini 2.5 Pro',  1.25, 10.00, false,  8, 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAbUlEQVR42u2XOQ7AIAwE/bb8jR+nB4kuygUI21Nssa1nKmvXjnLaZOpPpu7tgi7LeIGHRSLgnxJR8FeJSPijRDT8JpEBv0hgBGpSJGCZ8B4JSEACCAF9QoSA+gCikiFKKaKWI4YJYpohxqn7PG+xWhVrzMUgdwAAAABJRU5ErkJggg=='),
+	('llama3.1:8b',        'Llama 3.1 8B',    NULL,  NULL, true,   5, 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAbUlEQVR42u2XOQ7AIAwE/d90vCA/B4kuygUI21Nssa1nKmvXjnLaZOpPpu7tgi7LeIGHRSLgnxJR8FeJSPijRDT8JpEBv0hgBGpSJGCZ8B4JSEACCAF9QoSA+gCikiFKKaKWI4YJYpohxqn7PG830J1NqsJMjwAAAABJRU5ErkJggg=='),
+	('qwen2.5-coder:14b',  '',                NULL,  NULL, true,   2,
+		'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=')
 ON CONFLICT (id) DO UPDATE SET
-	price_in = EXCLUDED.price_in, price_out = EXCLUDED.price_out,
-	ollama = EXCLUDED.ollama, weight = EXCLUDED.weight;
+	name = EXCLUDED.name, image = EXCLUDED.image, price_in = EXCLUDED.price_in,
+	price_out = EXCLUDED.price_out, ollama = EXCLUDED.ollama, weight = EXCLUDED.weight;
+
+-- Create or update an Open WebUI model entry. p_image becomes
+-- meta.profile_image_url (Open WebUI stores data: URLs there).
+DROP FUNCTION IF EXISTS mock.add_model(text, text);
+CREATE OR REPLACE FUNCTION mock.add_model(p_id text, p_name text, p_image text DEFAULT NULL)
+RETURNS text LANGUAGE sql AS $$
+	INSERT INTO model (id, name, meta, created_at, updated_at)
+	VALUES (
+		p_id, p_name,
+		json_build_object('profile_image_url', p_image, 'description', NULL)::text,
+		extract(epoch FROM now())::bigint, extract(epoch FROM now())::bigint
+	)
+	ON CONFLICT (id) DO UPDATE SET
+		name = EXCLUDED.name, meta = EXCLUDED.meta, updated_at = EXCLUDED.updated_at;
+	SELECT p_id;
+$$;
 
 CREATE OR REPLACE FUNCTION mock.add_user(p_id text, p_name text DEFAULT NULL, p_email text DEFAULT NULL)
 RETURNS text LANGUAGE sql AS $$
@@ -93,7 +116,7 @@ $$;
 
 -- Remove all mock and Open WebUI rows.
 CREATE OR REPLACE FUNCTION mock.reset() RETURNS void LANGUAGE sql AS $$
-	TRUNCATE chat_message, chat, "user";
+	TRUNCATE chat_message, chat, model, "user";
 $$;
 
 -- Generate a deterministic, realistic-looking history ending now. Returns the
@@ -105,7 +128,7 @@ $$;
 --   * Ollama-style rows: canonical tokens + native aliases, no cost
 --   * legacy alias-only rows (prompt_tokens / completion_tokens)
 --   * non-numeric cost values (must count as 0)
---   * NULL model_id
+--   * NULL model_id, and models without a (named) model table entry
 --   * user-role messages without usage (must be ignored)
 --   * long-tailed chat lengths, and zero-cost chats on local models
 CREATE OR REPLACE FUNCTION mock.seed(
@@ -137,6 +160,7 @@ DECLARE
 	model_id text;
 BEGIN
 	PERFORM setseed(p_seed);
+	PERFORM mock.add_model(id, name, image) FROM mock.model WHERE name IS NOT NULL;
 
 	SELECT array_agg(id ORDER BY id), sum(weight)
 	INTO models, total_weight FROM mock.model;

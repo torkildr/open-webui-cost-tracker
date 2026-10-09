@@ -205,3 +205,20 @@ func TestRecoverPanic(t *testing.T) {
 		t.Errorf("got %d %q, want 500 JSON error", rec.Code, rec.Body.String())
 	}
 }
+
+func TestAccessLogSkipsHealthyProbes(t *testing.T) {
+	logs := captureLogs(t)
+	s := NewServer(config.Config{BasePath: "/cost"}, nil, nil)
+	status := http.StatusOK
+	h := s.logRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+
+	get(t, h, "/cost/api/health")
+	if logs.Len() != 0 {
+		t.Errorf("healthy probe was logged: %s", logs)
+	}
+	status = http.StatusServiceUnavailable
+	get(t, h, "/cost/api/health")
+	if !strings.Contains(logs.String(), `"status":503`) {
+		t.Errorf("failed probe not logged: %q", logs)
+	}
+}

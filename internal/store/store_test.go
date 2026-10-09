@@ -7,6 +7,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"net/url"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 var testStore *Store
@@ -105,6 +107,20 @@ func approx(t *testing.T, what string, got, want float64) {
 	}
 }
 
+func TestSessionsAreReadOnly(t *testing.T) {
+	s := requireDB(t)
+	ctx := context.Background()
+	_, err := s.pool.Exec(ctx, `UPDATE model SET name = 'x' WHERE id = 'gpt-4o'`)
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "25006" {
+		t.Fatalf("UPDATE: err = %v, want read_only_sql_transaction (25006)", err)
+	}
+	var ro string
+	if err := s.pool.QueryRow(ctx, "SHOW transaction_read_only").Scan(&ro); err != nil || ro != "on" {
+		t.Errorf("transaction_read_only = %q, %v; want on", ro, err)
+	}
+}
+
 func TestSummary(t *testing.T) {
 	s := requireDB(t)
 	got, err := s.Summary(context.Background(), janFrom, janTo)
@@ -139,6 +155,14 @@ func TestBreakdownByModel(t *testing.T) {
 	}
 	if r := rows[0]; r.InputTokens != 2000 || r.OutputTokens != 507 {
 		t.Errorf("claude row = %+v: non-numeric input_tokens should count as 0", r)
+	}
+	// Named, deleted (no entry), NULL model, empty name.
+	labels := make([]string, len(rows))
+	for i, r := range rows {
+		labels[i] = r.Label
+	}
+	if want := "claude-sonnet-4,GPT-4o,unknown,llama3.1:8b"; strings.Join(labels, ",") != want {
+		t.Errorf("labels = %v, want %s", labels, want)
 	}
 }
 
@@ -208,6 +232,21 @@ func TestModels(t *testing.T) {
 	}
 	if want := "claude-sonnet-4,gpt-4o,llama3.1:8b"; strings.Join(got, ",") != want {
 		t.Errorf("Models = %v, want %s", got, want)
+	}
+}
+
+func TestModelImage(t *testing.T) {
+	s := requireDB(t)
+	ctx := context.Background()
+	got, err := s.ModelImage(ctx, "gpt-4o")
+	if err != nil || !strings.HasPrefix(got, "data:image/png;base64,") {
+		t.Errorf("gpt-4o image = %.40q, %v", got, err)
+	}
+	// No image, deleted model, malformed meta.
+	for _, id := range []string{"llama3.1:8b", "claude-sonnet-4", "broken"} {
+		if got, err := s.ModelImage(ctx, id); got != "" || err != nil {
+			t.Errorf("%s image = %.40q, %v; want empty", id, got, err)
+		}
 	}
 }
 

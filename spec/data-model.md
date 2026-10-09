@@ -1,8 +1,8 @@
 # Data Model
 
-The tracker reads exactly one table: **`chat_message`**, owned by Open WebUI.
-It is the source of truth for usage; no tracker-specific tables or schemas are
-created.
+The tracker reads **`chat_message`**, owned by Open WebUI, as the source of
+truth for usage, plus `"user"` and `model` for display names. No
+tracker-specific tables or schemas are created.
 
 ## `chat_message` (Open WebUI)
 
@@ -108,10 +108,15 @@ Grouping dimensions:
 
 | `groupBy` | Key                       | Label                                            |
 | --------- | ------------------------- | ------------------------------------------------ |
-| `model`   | `COALESCE(model_id,'unknown')` | same as key                                 |
+| `model`   | `COALESCE(model_id,'unknown')` | `model.name` → id (via LEFT JOIN)           |
 | `user`    | `COALESCE(user_id,'unknown')`  | `"user".name` → `email` → id (via LEFT JOIN) |
-| `chat`    | `COALESCE(chat_id,'unknown')`  | same as key                                 |
 | `day`     | `YYYY-MM-DD` in `tz`       | same as key                                      |
+
+`model` holds Open WebUI's workspace/admin model entries. Messages can
+reference models that were deleted or never had an entry, and `name` can be
+empty; both fall back to the id. `meta` (JSON stored as text) is only read
+per model by `/api/model-image`, for `profile_image_url`, since it may hold
+large base64 images.
 
 Day/hour buckets are computed in Postgres:
 
@@ -130,9 +135,10 @@ one row per `chat_id` and immediately reduces it to statistics
 
 ## Mock database (development)
 
-`dev/db/initdb/01-schema.sql` recreates `"user"`, `chat`, and `chat_message`
-with the columns and indexes above. It must track upstream whenever the
-tracker starts reading a new column.
+`dev/db/initdb/01-schema.sql` recreates `"user"`, `model`, `chat`, and
+`chat_message` with the columns and indexes the tracker reads. It must track
+upstream whenever the tracker starts reading a new column. It is idempotent,
+so `make mock-sql` also adds new tables to an existing dev database.
 
 `dev/db/initdb/02-mock.sql` adds a separate `mock` schema (never present in a
 real Open WebUI database):
@@ -141,18 +147,22 @@ real Open WebUI database):
 | -------- | ------- |
 | `mock.add_message(model, user, input, output, cost, at, chat, usage)` | Insert one assistant message (and its user prompt); creates user/chat on demand. `usage` overrides the generated payload verbatim. |
 | `mock.add_user(id, name, email)` | Insert a user if absent. |
+| `mock.add_model(id, name, image)` | Create or update a `model` entry; `image` becomes `meta.profile_image_url`. |
 | `mock.seed(days, users, per_day, seed)` | Append a deterministic history ending now, with weekday/office-hour shape. |
-| `mock.reset()` | Truncate all three tables. |
+| `mock.reset()` | Truncate the Open WebUI tables. |
 
 Seeded chats live within a day, have long-tailed lengths, and mostly stick to
 one model (picked from a hash of the chat id), which yields realistic per-chat
 distributions including zero-cost chats on local models. `02-mock.sql` is
-idempotent; `make mock-sql` reapplies it to a running database.
+idempotent; `make mock-sql` reapplies it (and `01-schema.sql`) to a running
+database.
 
 `mock.seed()` covers the edge cases the extraction SQL must handle: canonical
 usage with cost, Ollama rows (canonical + native aliases, no cost), alias-only
-rows, string-typed `cost`, `NULL` `model_id`, and user-role rows without usage.
-Prices live in `mock.model` (USD per 1M tokens) and are illustrative only.
+rows, string-typed `cost`, `NULL` `model_id`, user-role rows without usage,
+models with no `model` entry (deleted) or an empty name, and images the
+tracker must refuse (remote URL, SVG). Prices, names and images live in
+`mock.model` (USD per 1M tokens) and are illustrative only.
 
 `dev/db/initdb/03-seed.sh` calls `mock.seed()` on first init unless
 `MOCK_SEED=0`.
