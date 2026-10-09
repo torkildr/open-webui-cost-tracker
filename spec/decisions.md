@@ -519,6 +519,29 @@ library once logic lives in plain `.ts` modules.
 
 ---
 
+## D21. Stacked bars for usage over time
+
+**Context.** D17 used Open WebUI's style of thin stacked lines with faint
+fills. Usage is event-based (requests and their cost per period); lines imply
+a continuous quantity and interpolate across periods with no activity, and
+the category axis only contained periods with data.
+
+**Decision.** Render the over-time chart as stacked bars, and fill the x-axis
+with every day/hour in the range so empty periods show as gaps.
+
+**Rationale.** Bars encode "amount in this bucket", which is what the data
+is; stacking keeps per-series composition and the total. A complete axis keeps
+spacing proportional to time.
+
+**Consequences.**
+
+- Departs from Open WebUI's line charts; palette, tooltip, and legend
+  behavior stay the same.
+- Bucket generation must match Postgres' `AT TIME ZONE` labels; it relies on
+  the request `tz` being the browser's timezone.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.

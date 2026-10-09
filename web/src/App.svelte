@@ -17,6 +17,7 @@
 		formatTokens
 	} from './lib/format';
 	import { otherColor, seriesColors, theme, type ChartTheme } from './lib/theme.svelte';
+	import { timeBuckets } from './lib/timeline';
 	import {
 		defaultSort,
 		formatRoute,
@@ -245,21 +246,29 @@
 	function buildSeries(d: UsageResponse | null, m: Metric, g: GroupBy) {
 		if (!d) return { times: [] as string[], series: [] as Series[] };
 		const pick = (p: { cost: number; total_tokens: number }) => (m === 'cost' ? p.cost : p.total_tokens);
-		let times: string[];
 		let series: Series[];
+		const present = g === 'day' ? d.rows.map((r) => r.key) : d.timeseries.map((p) => p.time);
+		// Fill empty buckets so bars keep a true time scale. Only possible when
+		// the buckets are in our own timezone (always, from this UI).
+		const filled =
+			d.range.timezone === timezone
+				? timeBuckets(new Date(d.range.from), new Date(d.range.to), g === 'day' ? 'day' : (d.range.interval as 'day' | 'hour'))
+				: [];
+		const times = [...new Set([...filled, ...present])].sort();
 
 		if (g === 'day') {
-			times = d.rows.map((r) => r.key).sort();
 			const byTime = new Map(d.rows.map((r) => [r.key, r]));
 			series = [
 				{
 					name: m === 'cost' ? 'Cost' : 'Tokens',
 					color: seriesColors[0],
-					data: times.map((k) => pick(byTime.get(k)!))
+					data: times.map((k) => {
+						const r = byTime.get(k);
+						return r ? pick(r) : 0;
+					})
 				}
 			];
 		} else {
-			times = [...new Set(d.timeseries.map((p) => p.time))].sort();
 			const idx = new Map(times.map((k, i) => [k, i]));
 			const labels = new Map(d.rows.map((r) => [r.key, r.label]));
 			const values = new Map(d.series_keys.map((k) => [k, new Array(times.length).fill(0)]));
@@ -292,7 +301,6 @@
 			xAxis: {
 				type: 'category',
 				data: times,
-				boundaryGap: false,
 				axisLine: { lineStyle: { color: t.line } },
 				axisTick: { show: false },
 				axisLabel: { ...small, formatter: axisLabel, hideOverlap: true }
@@ -311,7 +319,10 @@
 				padding: [6, 10],
 				textStyle: { color: t.tooltipText, fontSize: 11 },
 				extraCssText: 'border-radius:4px;box-shadow:0 1px 2px rgb(0 0 0 / 0.05);',
-				axisPointer: { type: 'line', lineStyle: { color: t.muted, width: 1 } },
+				axisPointer: {
+					type: 'shadow',
+					shadowStyle: { color: t.dark ? 'rgb(255 255 255 / 0.04)' : 'rgb(0 0 0 / 0.03)' }
+				},
 				formatter: (items: { axisValue: string; seriesName: string; value: number; color: string }[]) => {
 					if (!items.length) return '';
 					const shown = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value);
@@ -333,14 +344,12 @@
 			dataZoom: [{ type: 'inside', zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false }],
 			series: series.map((s) => ({
 				name: s.name,
-				type: 'line',
+				type: 'bar',
 				stack: 'total',
 				data: s.data,
 				color: s.color,
-				showSymbol: false,
-				symbolSize: 5,
-				lineStyle: { width: 1.5 },
-				areaStyle: { opacity: t.dark ? 0.12 : 0.08 },
+				barCategoryGap: '30%',
+				barMaxWidth: 32,
 				emphasis: { focus: 'series' }
 			}))
 		};

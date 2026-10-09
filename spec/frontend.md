@@ -22,7 +22,7 @@ native when linked from, or hosted next to, Open WebUI. See
 | Controls       | Borderless, transparent, right-aligned `text-xs` native `<select>`/date inputs. |
 | Stats          | Inline row: value `text-gray-900 dark:text-gray-300`, label in `gray-500`.      |
 | Tables         | `text-xs` rows, uppercase headers, `border-b-[1.5px] border-gray-50 dark:border-gray-850/30`, hover tint, `#` index column, sortable headers with chevrons. |
-| Charts         | 1.5px lines, Tailwind-500 palette, faint fills, small bordered tooltip.         |
+| Charts         | Stacked bars for usage over time (D21), Tailwind-500 palette, no gridlines but faint dashed value lines, small bordered tooltip. |
 | Footnote       | `ⓘ` note, `text-xs text-gray-500`, right-aligned.                               |
 
 Cost is the one deliberate departure: the range total is shown large
@@ -69,6 +69,7 @@ web/
         ├── api.ts          # typed fetch client
         ├── format.ts       # currency/token/bucket-label formatting
         ├── route.ts        # URL <-> view state
+        ├── timeline.ts     # all time buckets in a range
         ├── *.test.ts       # Vitest unit tests
         ├── theme.svelte.ts # reactive theme + chart colors
         ├── Chart.svelte    # ECharts wrapper
@@ -178,7 +179,14 @@ A thin ECharts wrapper:
 `buildSeries` turns the response into `{ times, series }`;
 `buildTimeOption` renders the visible series:
 
-- `model`/`user`: one stacked line per `series_keys` entry, named by the row
+- Stacked **bars**, one bucket per category: usage is a count of discrete
+  events per period, not a continuous signal (D21).
+- The x-axis has **every** bucket in the range (`lib/timeline.ts`), with zeros
+  where nothing happened, so quiet hours/days stay visible. Buckets are
+  generated in the browser's timezone, which is the `tz` sent to the API;
+  if a response's `range.timezone` differs, only buckets present in the data
+  are shown.
+- `model`/`user`: one stacked series per `series_keys` entry, named by the row
   `label` (user names, not ids). `other` is gray.
 - `day`: a single series built from `rows`.
 - Colors: Open WebUI's analytics palette (Tailwind 500 shades), assigned by
