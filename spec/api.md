@@ -222,7 +222,9 @@ SPA:
   `Cache-Control: public, max-age=31536000, immutable`.
 - Everything else, including directories, returns `index.html` with
   `<base href="{BASE_PATH}/">` injected and `Cache-Control: no-cache`, so
-  refreshes on any path work. There is no client-side routing.
+  refreshes on any path work. The SPA routes on these paths client-side
+  (`models`, `users`, `days`, `chats`; see
+  [frontend.md](frontend.md#routing)).
 - If the binary was built without a frontend, these paths return `404`.
 
 The dashboard sends `tz` set to the browser's timezone.

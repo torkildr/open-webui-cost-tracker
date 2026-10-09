@@ -457,6 +457,31 @@ are readable and comparable across ranges. The concentration figures answer
 
 ---
 
+## D19. Client-side routes as real paths
+
+**Context.** View and filters lived only in component state (plus
+`localStorage`). Reload returned to the last-saved view, Back left the app,
+and links could not point at a specific view or range.
+
+**Decision.** Map state to real paths (`models`, `users`, `days`, `chats`)
+and query parameters, via a ~100-line History-API module instead of a router
+dependency. View, period, and metric changes push history entries; date edits
+and sorting replace. The root resumes the last-used route.
+
+**Rationale.** Paths read better than hash fragments and the backend already
+serves `index.html` for unknown paths under `BASE_PATH` (D16), so no server
+change was needed. Four routes and a few parameters do not justify a router
+library.
+
+**Consequences.**
+
+- URLs are shareable, bookmarkable, and survive reload.
+- New view state that should survive reload belongs in `lib/route.ts`.
+- Legend visibility (`hidden`) is intentionally not part of the URL.
+- Unknown paths are not errors; they resume the last route.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.

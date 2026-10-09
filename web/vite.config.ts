@@ -10,7 +10,17 @@ const basePath = (process.env.BASE_PATH ?? '').replace(/^\/*/, '/').replace(/\/+
 
 export default defineConfig(({ command }) => ({
 	base: command === 'serve' ? `${basePath}/` : './',
-	plugins: [tailwindcss(), svelte()],
+	plugins: [
+		tailwindcss(),
+		svelte(),
+		{
+			// The Go server injects <base href> into index.html; mirror it in dev so
+			// relative URLs and client-side routes behave identically.
+			name: 'base-href',
+			apply: 'serve',
+			transformIndexHtml: (html) => html.replace('<head>', `<head><base href="${basePath}/">`)
+		}
+	],
 	build: {
 		outDir: 'dist',
 		emptyOutDir: true,

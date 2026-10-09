@@ -2,7 +2,8 @@
 
 A single-page dashboard built with **Svelte 5 + Vite + Tailwind CSS v4 +
 Apache ECharts**, compiled to static files in `web/dist` and embedded in the Go
-binary. There is no separate web server and no client-side router.
+binary. There is no separate web server; a small history-API router
+(`lib/route.ts`, no dependency) maps URLs to view state.
 
 ## Design language
 
@@ -99,24 +100,60 @@ Svelte 5 runes throughout.
 | -------------------------- | -------------------------------------------------------------- |
 | `period`                   | `24h \| 7d \| 30d \| 90d \| custom`.                           |
 | `customStart`, `customEnd` | `YYYY-MM-DD` local dates for `custom`, inclusive.              |
-| `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). Persisted as `groupBy`. |
-| `metric`                   | `cost \| tokens` for the chart; client-side only.              |
+| `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). |
+| `metric`                   | `cost \| tokens`; client-side except in the `chat` view.      |
 | `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
-| `hidden`                   | Series names hidden via the legend; reset when `groupBy` changes. |
+| `hidden`                   | Series names hidden via the legend; reset when `view` changes. Not in the URL. |
 | `loading`, `error`, `data` | Request state and last successful response.                    |
 
 Behavior:
 
-- One `$effect` reloads whenever `period`, the custom dates, or `groupBy`
-  change. Responses from superseded requests are discarded.
+- One `$effect` reloads whenever `period`, the custom dates, `view` (or
+  `metric` in the `chat` view) change. Responses from superseded requests are
+  discarded.
 - Ranges are computed in the browser: presets are rolling windows ending now;
   custom ranges span local midnight to 23:59:59 of the end date. Both are sent
   as RFC 3339 instants.
 - `tz` is the browser's IANA timezone, so day/hour buckets match the viewer's
   calendar.
-- `period`, `groupBy`, `metric`, and the custom dates persist in
-  `localStorage` under `costTracker.view` (namespaced because the origin may be
-  shared with Open WebUI).
+- The URL is the source of truth for all state except `hidden` (see
+  [Routing](#routing)).
+
+## Routing
+
+`lib/route.ts` maps between the URL and view state with the History API.
+Paths are relative to `<base href>`, so everything below sits under
+`BASE_PATH`.
+
+| Path      | View                         |
+| --------- | ---------------------------- |
+| `models`  | By model (default)           |
+| `users`   | By user                      |
+| `days`    | By day                       |
+| `chats`   | Per-chat distribution        |
+
+| Query                 | Meaning                                                   |
+| --------------------- | --------------------------------------------------------- |
+| `period=24h\|7d\|90d` | Preset range; omitted for the default `30d`.             |
+| `from`, `to`          | `YYYY-MM-DD` local dates; together they mean `custom` and take precedence over `period`. |
+| `metric=tokens`       | Omitted for `cost`.                                       |
+| `sort`, `dir`         | Table sort; omitted when equal to the view's default. Ignored for `chats`. |
+
+Invalid values are ignored (defaults apply). Behavior:
+
+- Changing view, period, or metric **pushes** a history entry; editing custom
+  dates or sorting **replaces** the current one, so Back steps through
+  meaningful states.
+- `popstate` re-applies the URL to state; the sync effect then finds the URL
+  already matching and writes nothing, so Back/Forward never add entries.
+- On load at the root (or an unknown path) with no query, the last-used route
+  is resumed from `localStorage` (`costTracker.lastRoute`, relative to the
+  base path; namespaced because the origin may be shared with Open WebUI) and
+  the URL is replaced with its canonical form.
+- `document.title` follows the view (`Users · Cost · Open WebUI`).
+- The server returns `index.html` for any non-file path under the base path,
+  so every route survives a reload. In dev, a small Vite plugin injects the
+  same `<base href>` the Go server does.
 
 ## Charts (`lib/Chart.svelte`)
 

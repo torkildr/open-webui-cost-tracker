@@ -11,12 +11,17 @@
 	} from './lib/api';
 	import { formatAxisCost, formatCost, formatInt, formatTokens } from './lib/format';
 	import { otherColor, seriesColors, theme, type ChartTheme } from './lib/theme.svelte';
-
-	type Period = '24h' | '7d' | '30d' | '90d' | 'custom';
-	type Metric = 'cost' | 'tokens';
-	type SortKey = 'label' | 'cost' | 'requests' | 'total_tokens' | 'users' | 'chats';
-	// 'chat' is a distribution view, not a grouping: chats are never listed.
-	type View = GroupBy | 'chat';
+	import {
+		defaultSort,
+		formatRoute,
+		parseRoute,
+		type Metric,
+		type Period,
+		type Route,
+		type SortDir,
+		type SortKey,
+		type View
+	} from './lib/route';
 
 	const periods: { id: Period; label: string }[] = [
 		{ id: '24h', label: 'Last 24 hours' },
@@ -26,15 +31,18 @@
 		{ id: 'custom', label: 'Custom range' }
 	];
 
-	const groupOptions: { id: View; label: string; noun: string }[] = [
-		{ id: 'model', label: 'By model', noun: 'Model' },
-		{ id: 'user', label: 'By user', noun: 'User' },
-		{ id: 'day', label: 'By day', noun: 'Date' },
-		{ id: 'chat', label: 'Per chat', noun: 'Chat' }
+	// 'chat' is a distribution view, not a grouping: chats are never listed.
+	const groupOptions: { id: View; label: string; noun: string; title: string }[] = [
+		{ id: 'model', label: 'By model', noun: 'Model', title: 'Models' },
+		{ id: 'user', label: 'By user', noun: 'User', title: 'Users' },
+		{ id: 'day', label: 'By day', noun: 'Date', title: 'Days' },
+		{ id: 'chat', label: 'Per chat', noun: 'Chat', title: 'Chats' }
 	];
 
-	// Namespaced: when served from Open WebUI's origin, localStorage is shared.
-	const storageKey = 'costTracker.view';
+	// Last-used route (relative to the base path), resumed when landing on the
+	// root. Namespaced: when served from Open WebUI's origin, localStorage is
+	// shared.
+	const storageKey = 'costTracker.lastRoute';
 	const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 	function isoDate(d: Date) {
@@ -42,31 +50,40 @@
 		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 	}
 
-	function restore() {
-		const today = isoDate(new Date());
-		const defaults = {
-			period: '30d' as Period,
-			groupBy: 'model' as View,
-			metric: 'cost' as Metric,
-			customStart: isoDate(new Date(Date.now() - 30 * 86400_000)),
-			customEnd: today
+	function complete(p: Partial<Route>): Route {
+		const view = p.view ?? 'model';
+		return {
+			view,
+			period: p.period ?? '30d',
+			from: p.from ?? isoDate(new Date(Date.now() - 30 * 86400_000)),
+			to: p.to ?? isoDate(new Date()),
+			metric: p.metric ?? 'cost',
+			...defaultSort(view),
+			...(p.sort && { sort: p.sort }),
+			...(p.dir && { dir: p.dir })
 		};
-		try {
-			return { ...defaults, ...JSON.parse(localStorage.getItem(storageKey) ?? '{}') };
-		} catch {
-			return defaults;
-		}
 	}
 
-	const saved = restore();
-	let period = $state<Period>(saved.period);
-	let view = $state<View>(groupOptions.some((g) => g.id === saved.groupBy) ? saved.groupBy : 'model');
-	let metric = $state<Metric>(saved.metric);
-	let customStart = $state<string>(saved.customStart);
-	let customEnd = $state<string>(saved.customEnd);
+	function initialRoute(): Route {
+		const fromUrl = parseRoute(window.location);
+		if (fromUrl.view || window.location.search) return complete(fromUrl);
+		try {
+			const saved = localStorage.getItem(storageKey);
+			if (saved) return complete(parseRoute(new URL(saved, document.baseURI)));
+		} catch {
+			/* storage unavailable */
+		}
+		return complete({});
+	}
 
-	let sortKey = $state<SortKey>('cost');
-	let sortDir = $state<'asc' | 'desc'>('desc');
+	const initial = initialRoute();
+	let view = $state<View>(initial.view);
+	let period = $state<Period>(initial.period);
+	let customStart = $state(initial.from);
+	let customEnd = $state(initial.to);
+	let metric = $state<Metric>(initial.metric);
+	let sortKey = $state<SortKey>(initial.sort);
+	let sortDir = $state<SortDir>(initial.dir);
 
 	// Series hidden via the legend; cleared when the grouping changes.
 	let hidden = $state<Set<string>>(new Set());
@@ -89,16 +106,57 @@
 		return { from: new Date(to.getTime() - hours * 3600_000).toISOString(), to: to.toISOString() };
 	}
 
+	const route = $derived<Route>({
+		view,
+		period,
+		from: customStart,
+		to: customEnd,
+		metric,
+		sort: sortKey,
+		dir: sortDir
+	});
+
+	// Keep the URL in sync. Switching view, period, or metric adds a history
+	// entry; date edits and sorting replace it so Back stays useful.
+	let committed = initial;
 	$effect(() => {
+		const r = route;
+		const href = formatRoute(r);
+		if (href !== window.location.href) {
+			const push = r.view !== committed.view || r.period !== committed.period || r.metric !== committed.metric;
+			history[push ? 'pushState' : 'replaceState'](null, '', href);
+		}
+		committed = r;
+		document.title = `${groupOptions.find((g) => g.id === r.view)!.title} · Cost · Open WebUI`;
 		try {
-			localStorage.setItem(
-				storageKey,
-				JSON.stringify({ period, groupBy: view, metric, customStart, customEnd })
-			);
+			localStorage.setItem(storageKey, href.slice(document.baseURI.length));
 		} catch {
 			/* storage unavailable */
 		}
 	});
+
+	function applyRoute(r: Route) {
+		if (r.view !== view) hidden = new Set();
+		view = r.view;
+		period = r.period;
+		customStart = r.from;
+		customEnd = r.to;
+		metric = r.metric;
+		sortKey = r.sort;
+		sortDir = r.dir;
+		committed = r;
+	}
+
+	$effect(() => {
+		const onPop = () => applyRoute(complete(parseRoute(window.location)));
+		window.addEventListener('popstate', onPop);
+		return () => window.removeEventListener('popstate', onPop);
+	});
+
+	function onViewChange() {
+		({ sort: sortKey, dir: sortDir } = defaultSort(view));
+		hidden = new Set();
+	}
 
 	// Reload whenever the query inputs change. Metric only affects the request
 	// in the chat view; elsewhere it, like sorting, is client-side.
@@ -124,13 +182,6 @@
 			.finally(() => {
 				if (id === requestId) loading = false;
 			});
-	});
-
-	$effect(() => {
-		// Dates read best newest-first; everything else by cost.
-		sortKey = view === 'day' ? 'label' : 'cost';
-		sortDir = 'desc';
-		hidden = new Set();
 	});
 
 	function toggleSort(key: SortKey) {
@@ -359,7 +410,7 @@
 					<option value={p.id}>{p.label}</option>
 				{/each}
 			</select>
-			<select bind:value={view} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
+			<select bind:value={view} onchange={onViewChange} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
 				{#each groupOptions as o (o.id)}
 					<option value={o.id}>{o.label}</option>
 				{/each}

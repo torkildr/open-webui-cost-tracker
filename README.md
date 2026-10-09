@@ -96,6 +96,11 @@ SSO/auth proxy; do not expose it directly to the internet without one.
 - `tz` — IANA timezone for buckets.
 - `limit` — max distinct series (1–50).
 
+The dashboard itself uses paths per view (`/models`, `/users`, `/days`,
+`/chats`) with the range and sort in the query string, e.g.
+`/users?period=7d&sort=requests&dir=desc`, so views can be bookmarked and
+survive reload.
+
 Example:
 
 ```sh
