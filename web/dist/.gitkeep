@@ -1,0 +1,2 @@
+# Build outputs are produced by `npm run build`. The placeholder keeps
+# `go build`/`go vet` working before the first frontend build.

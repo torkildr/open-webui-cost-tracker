@@ -1,0 +1,292 @@
+# Decision Log
+
+Architecture decisions for the Open WebUI Cost Tracker. Each entry records the
+context, the decision, why it was made, and the consequences. Keep this file in
+sync with reality: when a decision changes, edit the entry (or add a new one
+that supersedes it) rather than silently diverging.
+
+---
+
+## D1. Open WebUI Postgres is the source of truth
+
+**Context.** Usage data could be collected by instrumenting Open WebUI (plugin,
+proxy, log scraping) or by reading its database.
+
+**Decision.** Read the Open WebUI Postgres database directly. The tracker owns
+no database of its own and adds no tables.
+
+**Rationale.** Open WebUI already persists the usage payload for every
+assistant message. Reading it is zero-touch (no changes to the Open WebUI
+deployment), transactional with chat state, and survives tracker restarts.
+Instrumentation would duplicate data and add a failure point.
+
+**Consequences.**
+
+- Postgres only; SQLite-backed Open WebUI instances are unsupported
+  (`json_typeof`, `AT TIME ZONE`, `"user"` quoting are Postgres-flavored).
+- Schema coupling to Open WebUI; a breaking upstream migration can break the
+  tracker. This is mitigated by documenting the exact contract in
+  [data-model.md](data-model.md) and keeping queries defensive
+  (`COALESCE`, alias fallbacks).
+- The tracker should use a read-only DB role.
+
+---
+
+## D2. Cost is read from `usage.cost`, not computed
+
+**Context.** Open WebUI itself does not compute cost in this version and the
+`model` table has no pricing fields. A cost tracker must therefore get cost
+from somewhere: a bundled price catalog, a tracker-managed pricing table, or
+the `usage` payload itself.
+
+**Decision.** Use `usage.cost` (USD) as recorded by the provider/proxy that
+served the request (e.g. LiteLLM or an OpenAI-compatible gateway). Do not ship
+a price catalog and do not maintain a `model_pricing` table in the MVP.
+
+**Rationale.** The deployment in question already receives cost in the usage
+payload, including `cost_details` and `is_byok`. That value reflects the actual
+provider and contract (including discounts and BYOK), which a static catalog
+would approximate poorly and require ongoing maintenance to keep current.
+
+**Consequences.**
+
+- Messages without `cost` contribute `0` to cost; tokens are still counted.
+  Cost totals are therefore a lower bound when providers omit cost.
+- No per-model price editing UI. If a future deployment lacks cost in `usage`,
+  a pricing catalog would be an additive feature (see open questions).
+- Cost is assumed to be USD; there is no currency handling or conversion.
+
+---
+
+## D3. Read-only service
+
+**Context.** The tracker could store materialized aggregates, pricing, alerts,
+or users.
+
+**Decision.** The service issues only `SELECT` queries. It never migrates,
+writes, caches, or schedules.
+
+**Rationale.** Simplest possible operational model: no migrations to run, no
+state to back up, no consistency issues with Open WebUI, and a small attack
+surface. Existing Open WebUI indexes make on-demand aggregation fast enough.
+
+**Consequences.**
+
+- Every request re-queries Postgres. Dashboard load is bounded by query time
+  and `QUERY_TIMEOUT`, not by cache invalidation.
+- If usage grows such that repeated aggregation becomes expensive, a
+  materialized view or read-through cache would be a new, explicit decision.
+- There is no audit log or user data retention concern beyond HTTP access logs.
+
+---
+
+## D4. Go + pgx + `net/http`
+
+**Context.** Backend could be Python (FastAPI, like Open WebUI), Node, or Go.
+
+**Decision.** Go 1.23 with `github.com/jackc/pgx/v5` and the standard library
+router (`http.ServeMux` with method patterns). No web framework.
+
+**Rationale.** A single static, small binary with fast startup and low memory;
+`pgx` is the highest-quality Postgres driver in Go and supports the
+`json_typeof`-based queries well; Go 1.22+ `ServeMux` handles the handful of
+routes without a dependency. Minimal dependencies keep the image and supply
+chain small.
+
+**Consequences.**
+
+- Handlers and middleware are hand-written (logging, recovery, timeout,
+  header auth) — about 200 lines total.
+- Go 1.23+ required.
+- JSON encoding uses `encoding/json` with struct tags; response shapes are
+  duplicated between Go structs and TypeScript types. Keep them in sync when
+  the API changes (see [api.md](api.md)).
+
+---
+
+## D5. SQL aggregation, Go only folds top-N series
+
+**Context.** Aggregation could be done by streaming rows into Go, or in SQL.
+
+**Decision.** All filtering, grouping, and summing happens in Postgres. Go
+only applies the presentation-oriented top-N time-series folding.
+
+**Rationale.** The `chat_message` table can be large. Summing in the database
+transfers only aggregates and can use the existing indexes; row counts returned
+to Go are small. The top-N fold depends on the full set of series and is cheap
+once the per-bucket results are small.
+
+**Consequences.**
+
+- Query performance depends on Open WebUI's indexes. The shared CTE filters on
+  `role`, `usage IS NOT NULL`, and `created_at`, and groups on
+  `model_id`/`user_id`, which the existing indexes cover.
+- Time-series cardinality sent over the wire is not capped (only the *displayed*
+  series are folded). A chatty model/user set could still return many buckets;
+  `MAX_SERIES` limits the UI, not the query. See open questions.
+- SQL dialects are Postgres-specific by design (see D1).
+
+---
+
+## D6. Svelte + ECharts embedded in the binary, distroless runtime
+
+**Context.** Frontend could be served separately (Nginx/CDN) or embedded.
+Chart libraries ranged from uPlot (tiny, more hand-rolling) to ECharts (rich
+interactions).
+
+**Decision.** Svelte 5 + Vite + `echarts/core` (tree-shaken module imports),
+built to static assets and embedded with `//go:embed`. Runtime image is
+`distroless/static-debian12:nonroot`.
+
+**Rationale.** One deployable artifact, no CORS or static-hosting story, and a
+very small image. ECharts gives zoom, tooltips, stacked areas, legends, and
+responsiveness out of the box, which would need substantial custom code with
+uPlot. Svelte compiles away, yielding a small runtime with no virtual DOM.
+
+**Consequences.**
+
+- The frontend must be built before `go build`. A `web/dist/.gitkeep`
+  placeholder keeps Go builds working pre-frontend-build; Vite removes it.
+- The chart bundle is ~583 KB raw / ~197 KB gzipped; acceptable for an internal
+  tool, but code-splitting or uPlot would be the lever if latency matters.
+- The runtime image contains only the binary (which embeds the UI), CA
+  certificates, and the embedded tzdata; no shell. `time/tzdata` is imported so
+  timezone validation works without OS files.
+
+---
+
+## D7. `chat_message` instead of the legacy `chat` JSON blob
+
+**Context.** Historically Open WebUI stored chat history, including usage, as
+JSON inside `chat.chat`. Recent versions introduced the normalized
+`chat_message` table and backfill it from the blob.
+
+**Decision.** Query only `chat_message`.
+
+**Rationale.** It is the maintained, indexed representation in the targeted
+Open WebUI version. `model_id`, `user_id`, `role`, and `created_at` are actual
+columns with indexes, which makes SQL aggregation clean and fast. The
+migration backfills legacy chats, so old data is present.
+
+**Consequences.**
+
+- Open WebUI instances older than the `chat_message` migration
+  (`8452d01d26d7`) are unsupported until upgraded.
+- Chats created or edited before the migration are covered only to the extent
+  the migration copied them; messages added directly to the blob without
+  upserting `chat_message` would be invisible. In the targeted version the
+  application always writes `chat_message`.
+
+---
+
+## D8. Auth delegated to an upstream proxy via a configurable header
+
+**Context.** Auth options included verifying Open WebUI JWTs with
+`WEBUI_SECRET_KEY`, a static bearer token, or trusting an upstream proxy.
+
+**Decision.** Delegate authentication to an upstream auth proxy. The header
+name is configurable (`AUTH_HEADER`); the tracker checks presence (optional)
+and logs the identity. No JWT verification, no token storage, no roles.
+
+**Rationale.** The deployment already sits behind an authenticated proxy. Not
+re-implementing SSO keeps the tracker decoupled from Open WebUI's secrets and
+auth model, avoids a second source of session truth, and shrinks the security
+surface.
+
+**Consequences.**
+
+- The tracker trusts its network path; exposing it directly lets clients spoof
+  the header. Must be bound internally or strictly proxied.
+- No per-user authorization: every authenticated caller sees all data.
+- If Open WebUI JWT verification is ever wanted, it can be added as a second
+  middleware mode without changing the API.
+
+---
+
+## D9. Timezone-aware bucketing, computed in Postgres
+
+**Context.** Day/hour buckets could be UTC-fixed, bucketed client-side, or
+computed in the database using a request timezone.
+
+**Decision.** Bucket in Postgres using `to_timestamp(created_at) AT TIME ZONE
+$tz`, with `tz` supplied per request (default `DEFAULT_TIMEZONE`, validated in
+Go via `time.LoadLocation`). Bucket labels are strings (`YYYY-MM-DD`,
+`YYYY-MM-DDTHH:00`).
+
+**Rationale.** The database already holds the timestamps; doing the shift there
+avoids a second full pass in Go and keeps grouping consistent with aggregation.
+Validating in Go turns a bad zone into a `400` instead of a query error.
+
+**Consequences.**
+
+- Consumers receive pre-formatted bucket labels, not timestamps; charts treat
+  them as categories (correct for calendar bucketing, but no automatic
+  sub-day interpolation).
+- DST transitions are handled by Postgres's `AT TIME ZONE`, which is what
+  operators expect.
+- Changing the timezone requires a new request (no client-side rebucketing).
+
+---
+
+## D10. Flexible time inputs
+
+**Context.** API consumers range from `curl` to a browser to scripts.
+
+**Decision.** Accept Unix seconds, RFC 3339, or `YYYY-MM-DD` for `from`/`to`.
+Date-only `to` is extended to the last second of that day.
+
+**Rationale.** Lowers friction: humans can type `?from=2026-09-01`, scripts can
+pass epochs, and dashboards can pass exact instants. The inclusive-end-of-day
+semantics match the intuitive meaning of "to this date".
+
+**Consequences.**
+
+- Ambiguity is resolved by format detection (all-digits = epoch), which is
+  documented in [api.md](api.md).
+- The range is inclusive on both ends.
+
+---
+
+## D11. Missing cost is zero, not an error
+
+**Context.** Not every provider/proxy reports `cost`; rows without it could be
+rejected, surfaced, or treated as zero.
+
+**Decision.** Treat missing/non-numeric cost as `0`, while always counting
+tokens. Non-numeric values are filtered by `json_typeof(...) = 'number'` before
+casting.
+
+**Rationale.** Rejecting rows would understate usage and make the dashboard
+fragile across heterogeneous providers. Zero-with-tokens is honest ("we know
+the tokens, not the price") and never breaks aggregation.
+
+**Consequences.**
+
+- Total cost may be lower than the true spend when some providers omit cost.
+  This is a documented caveat, not a bug.
+- A future "coverage" indicator (share of messages with cost) could make the
+  gap visible.
+
+---
+
+## Open questions
+
+Tracked as potential future work; none are required for the MVP.
+
+1. **Pricing fallback.** Should there be a `prices.json` catalog (or table) for
+   models whose `usage.cost` is absent? Would extend D2, not replace it.
+2. **BYOK / upstream breakdown.** `usage.is_byok` and `usage.cost_details` are
+   stored but unused. A cost-type split (platform vs upstream) could be added.
+3. **Pagination / caps for `groupBy=chat`.** `/api/usage` returns all breakdown
+   rows. Add a `rows_limit` or pagination before chat-level grouping is used at
+   scale.
+4. **Custom date range UI.** The `custom` preset type exists but the UI has no
+   date inputs yet.
+5. **Server-side series limit.** `MAX_SERIES` only folds the response; the
+   query still returns all buckets. A SQL-side cap (or a second query for only
+   the top keys) may be needed at high cardinality.
+6. **Tests.** No automated tests exist yet. High-value targets: `parseTimeParam`,
+   `limitSeries`, and SQL behavior against a seeded Postgres.
+7. **Schema-drift detection.** A startup check for the expected `chat_message`
+   columns would turn a cryptic query error into a clear message after an
+   upstream migration.

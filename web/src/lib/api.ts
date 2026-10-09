@@ -1,0 +1,82 @@
+export interface Totals {
+	cost: number;
+	input_tokens: number;
+	output_tokens: number;
+	total_tokens: number;
+	requests: number;
+	users: number;
+	chats: number;
+}
+
+export interface GroupRow {
+	key: string;
+	label: string;
+	cost: number;
+	input_tokens: number;
+	output_tokens: number;
+	total_tokens: number;
+	requests: number;
+	users: number;
+	chats: number;
+}
+
+export interface SeriesPoint {
+	time: string;
+	key: string;
+	cost: number;
+	input_tokens: number;
+	output_tokens: number;
+	total_tokens: number;
+	requests: number;
+}
+
+export interface RangeInfo {
+	from: string;
+	to: string;
+	timezone: string;
+	interval?: string;
+	groupBy?: string;
+}
+
+export interface UsageResponse {
+	range: RangeInfo;
+	totals: Totals;
+	rows: GroupRow[];
+	timeseries: SeriesPoint[];
+	series_keys: string[];
+}
+
+export type GroupBy = 'model' | 'user' | 'chat' | 'day';
+
+export interface UsageQuery {
+	from: string;
+	to: string;
+	groupBy: GroupBy;
+	interval?: string;
+	limit?: number;
+}
+
+export async function fetchUsage(query: UsageQuery): Promise<UsageResponse> {
+	const params = new URLSearchParams({
+		from: query.from,
+		to: query.to,
+		groupBy: query.groupBy
+	});
+	if (query.interval) params.set('interval', query.interval);
+	if (query.limit) params.set('limit', String(query.limit));
+
+	const res = await fetch(`/api/usage?${params.toString()}`, {
+		headers: { Accept: 'application/json' }
+	});
+	if (!res.ok) {
+		let message = res.statusText;
+		try {
+			const body = await res.json();
+			if (body?.error) message = body.error;
+		} catch {
+			/* ignore */
+		}
+		throw new Error(message || `request failed (${res.status})`);
+	}
+	return (await res.json()) as UsageResponse;
+}

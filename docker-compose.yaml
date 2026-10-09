@@ -1,0 +1,13 @@
+services:
+  cost-tracker:
+    build: .
+    image: owui-cost-tracker:latest
+    ports:
+      - '${PORT:-8080}:8080'
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to your Open WebUI Postgres DSN}
+      AUTH_HEADER: ${AUTH_HEADER:-}
+      AUTH_HEADER_REQUIRED: ${AUTH_HEADER_REQUIRED:-true}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-UTC}
+      MAX_SERIES: ${MAX_SERIES:-8}
+    restart: unless-stopped

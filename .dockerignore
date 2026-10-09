@@ -1,0 +1,11 @@
+.git
+.gitignore
+**/node_modules
+web/dist
+web/node_modules
+Dockerfile
+docker-compose.yaml
+README.md
+Makefile
+.env
+*.log

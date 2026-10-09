@@ -1,0 +1,79 @@
+package api
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"time"
+)
+
+type ctxKey int
+
+const (
+	ctxKeyUser ctxKey = iota
+)
+
+// userFromContext returns the identity injected by the auth proxy, if any.
+func userFromContext(ctx context.Context) string {
+	v, _ := ctx.Value(ctxKeyUser).(string)
+	return v
+}
+
+// authHeader enforces the presence of the upstream auth proxy header and
+// records its value in the request context. When no header is configured the
+// middleware is a no-op (rely on network isolation).
+func (s *Server) authHeader(next http.Handler) http.Handler {
+	if s.cfg.AuthHeader == "" {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user := r.Header.Get(s.cfg.AuthHeader)
+		if user == "" && s.cfg.AuthHeaderRequired {
+			writeError(w, http.StatusUnauthorized, "missing auth header "+s.cfg.AuthHeader)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKeyUser, user)))
+	})
+}
+
+// withTimeout bounds every request's DB work.
+func (s *Server) withTimeout(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), s.cfg.QueryTimeout)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// statusRecorder captures the response code for logging.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *Server) logRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		slog.Info("request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", rec.status,
+			"duration", time.Since(start).Round(time.Millisecond).String(),
+			"user", userFromContext(r.Context()),
+		)
+	})
+}
+
+func recoverPanic(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				slog.Error("panic", "error", rec, "path", r.URL.Path)
+				writeError(w, http.StatusInternalServerError, "internal error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}

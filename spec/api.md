@@ -1,0 +1,167 @@
+# HTTP API
+
+Base path: `/api`. All responses are `application/json; charset=utf-8`.
+All endpoints are `GET` and read-only.
+
+## Common query parameters
+
+| Parameter | Type   | Default        | Notes                                                                 |
+| --------- | ------ | -------------- | --------------------------------------------------------------------- |
+| `from`    | time   | `now - 30d`    | Inclusive lower bound.                                                |
+| `to`      | time   | `now`          | Inclusive upper bound.                                                |
+| `tz`      | string | `DEFAULT_TIMEZONE` | IANA zone used for day/hour buckets (validated with `time.LoadLocation`). |
+
+Time values accept:
+
+- Unix seconds, e.g. `1759449600`
+- RFC 3339, e.g. `2026-10-01T00:00:00Z`
+- Plain date, e.g. `2026-10-01` (date-only `to` is extended to `23:59:59`)
+
+`to` must not be before `from`.
+
+## `GET /api/health`
+
+Liveness plus a database ping.
+
+- `200 {"status":"ok"}`
+- `503 {"error":"database unavailable"}`
+
+## `GET /api/meta`
+
+Static capability discovery for clients.
+
+```json
+{
+  "default_timezone": "UTC",
+  "max_series": 8,
+  "group_by": ["model", "user", "chat", "day"],
+  "intervals": ["day", "hour"]
+}
+```
+
+## `GET /api/models`
+
+Distinct `model_id`s present in the range, for filter menus. Accepts the common
+range parameters (timezone is validated but not otherwise used).
+
+```json
+{ "models": ["gpt-4o", "claude-sonnet-4", "llama3.1:8b"] }
+```
+
+## `GET /api/summary`
+
+Range totals only.
+
+```json
+{
+  "range": {
+    "from": "2026-09-09T00:00:00Z",
+    "to": "2026-10-09T12:34:56Z",
+    "from_unix": 1757376000,
+    "to_unix": 1759997696,
+    "timezone": "UTC"
+  },
+  "totals": {
+    "cost": 12.3456,
+    "input_tokens": 1234567,
+    "output_tokens": 234567,
+    "total_tokens": 1469134,
+    "requests": 890,
+    "users": 42,
+    "chats": 300
+  }
+}
+```
+
+## `GET /api/usage`
+
+The main endpoint: breakdown rows, range totals, and a time series in one
+payload.
+
+| Extra parameter | Type   | Default   | Notes                                                                  |
+| --------------- | ------ | --------- | ---------------------------------------------------------------------- |
+| `groupBy`       | enum   | `model`   | One of `model`, `user`, `chat`, `day`. Invalid values fall back to `model`. |
+| `interval`      | enum   | auto      | `day` or `hour`. Invalid values return `400`. Auto = `hour` when the range is ≤ 72h, otherwise `day`. |
+| `limit`         | int    | `MAX_SERIES` | 1–50. Caps distinct time-series keys; the rest are folded into `other`. Invalid values are ignored. |
+
+### Response
+
+```json
+{
+  "range": {
+    "from": "2026-09-09T00:00:00Z",
+    "to": "2026-10-09T12:34:56Z",
+    "from_unix": 1757376000,
+    "to_unix": 1759997696,
+    "timezone": "UTC",
+    "interval": "day",
+    "groupBy": "model"
+  },
+  "totals": { "...": "same shape as /api/summary totals" },
+  "rows": [
+    {
+      "key": "gpt-4o",
+      "label": "gpt-4o",
+      "cost": 9.87,
+      "input_tokens": 900000,
+      "output_tokens": 120000,
+      "total_tokens": 1020000,
+      "requests": 500,
+      "users": 20,
+      "chats": 180
+    }
+  ],
+  "timeseries": [
+    {
+      "time": "2026-09-09",
+      "key": "gpt-4o",
+      "cost": 0.42,
+      "input_tokens": 40000,
+      "output_tokens": 5000,
+      "total_tokens": 45000,
+      "requests": 31
+    }
+  ],
+  "series_keys": ["gpt-4o", "claude-sonnet-4", "other"]
+}
+```
+
+Semantics:
+
+- `rows` is sorted by `cost` descending, then `key` ascending.
+- `timeseries[].time` is `YYYY-MM-DD` for `interval=day`, or
+  `YYYY-MM-DDTHH:00` for `interval=hour`.
+- `series_keys` is the ordered legend; it always matches the distinct `key`s in
+  `timeseries` (including `other` when folding occurred).
+- `totals` counts distinct `users`/`chats` across the whole range; `rows[].users`
+  and `rows[].chats` are distinct counts *within* each group.
+- For `groupBy=chat`, `timeseries` is returned as an empty array.
+
+### Time-series folding
+
+`limitSeries` in `internal/api/handlers.go`:
+
+1. Sum cost per key.
+2. Keep the top `limit` keys by cost (ties broken by key ascending).
+3. Merge all remaining points into a single key named `other`, summing cost,
+   tokens, and requests per time bucket.
+4. Sort points by `(time, key)`.
+
+`other` appears in `series_keys` only when folding actually happened.
+
+## Errors
+
+Error bodies are always `{"error": "<message>"}`.
+
+| Status | Cause                                                        |
+| ------ | ------------------------------------------------------------ |
+| `400`  | Unparseable time, `to < from`, invalid `tz`, invalid `interval`. |
+| `401`  | Auth header configured and required but missing (see [configuration.md](configuration.md)). |
+| `500`  | Database error, or query cancelled by `QUERY_TIMEOUT`.       |
+| `503`  | `/api/health` when the database ping fails.                  |
+
+## Static frontend
+
+Anything not under `/api/` is served from the embedded SPA. Unknown paths fall
+back to `index.html` so client-side refreshes work. There is currently no
+client-side routing.

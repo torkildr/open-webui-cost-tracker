@@ -1,0 +1,108 @@
+# AGENTS.md
+
+Guidance for AI agents and humans working in this repository.
+
+## What this project is
+
+A read-only usage/cost dashboard for Open WebUI. It reads the Open WebUI
+Postgres database (`chat_message` table), aggregates tokens and `usage.cost` in
+SQL, and serves JSON plus an embedded Svelte/ECharts SPA from a single Go
+binary.
+
+Start here: **[spec/README.md](spec/README.md)**.
+
+## Required reading
+
+Read the relevant spec before changing code. The specs are the source of truth
+for behavior and design intent.
+
+| If you are changing...                        | Read first                                              |
+| --------------------------------------------- | ------------------------------------------------------- |
+| Anything at all                               | [spec/README.md](spec/README.md)                        |
+| Request flow, middleware, build/image         | [spec/architecture.md](spec/architecture.md)            |
+| SQL, `usage` parsing, grouping                | [spec/data-model.md](spec/data-model.md)                |
+| Endpoints, params, JSON shapes                | [spec/api.md](spec/api.md)                              |
+| Dashboard, charts, client state               | [spec/frontend.md](spec/frontend.md)                    |
+| Environment variables, auth                   | [spec/configuration.md](spec/configuration.md)          |
+| "Why is it like this?"                        | [spec/decisions.md](spec/decisions.md)                  |
+
+## Keeping docs up to date (required)
+
+The spec must not drift from the code. As part of any change:
+
+- **Behavior change** → update the matching spec file(s) in `spec/`.
+- **Config/API/schema change** → update `spec/configuration.md` / `spec/api.md`
+  / `spec/data-model.md` and the mirrored TypeScript types in
+  `web/src/lib/api.ts`.
+- **Design change** (new dependency, changed data source, auth model, image
+  strategy, …) → update or add an entry in `spec/decisions.md`. Record context,
+  decision, rationale, and consequences. If a decision is reversed, add a new
+  entry that supersedes the old one; do not delete history.
+- **New limitation or follow-up** → add it to "Open questions" in
+  `spec/decisions.md` and, if user-visible, to the spec file it affects.
+
+Update the docs in the same change as the code. A code-only change that makes
+the spec wrong is incomplete.
+
+## Repository map
+
+| Path                       | Contents                                                        |
+| -------------------------- | --------------------------------------------------------------- |
+| `main.go`                  | Entry point, `//go:embed all:web/dist`, startup retry, shutdown. |
+| `internal/config/`         | Env var parsing and defaults.                                   |
+| `internal/store/`          | pgx pool; all SQL, types, and aggregation.                      |
+| `internal/api/`            | Router, middleware, handlers, JSON helpers.                     |
+| `web/`                     | Svelte 5 + Vite + ECharts SPA; builds to `web/dist`.            |
+| `spec/`                    | Design documentation.                                           |
+| `Dockerfile`               | Multi-stage: node → golang → distroless/static.                 |
+| `docker-compose.yaml`      | Run the tracker against an existing Open WebUI database.        |
+
+## Build and verify
+
+**Build in Docker (or Podman).** The host toolchain is not guaranteed; do not assume `go`
+or `node` are installed. The image build is the authoritative verification.
+
+```sh
+docker build -t owui-cost-tracker:latest .
+docker compose up --build
+```
+
+If Docker is unavailable and a host toolchain happens to exist, the equivalent
+checks are `go build ./... && go vet ./...` and, in `web/`,
+`npm run build && npm run check` (`svelte-check`) — but prefer Docker.
+
+There are no automated tests yet (see open questions in
+`spec/decisions.md`). When adding any, update this file and the spec.
+
+## Conventions
+
+- **Go**: standard library first. New dependencies need a decision-log entry.
+  Keep SQL in `internal/store/`; keep env parsing in `internal/config/`.
+  Handlers stay thin.
+- **SQL**: Postgres only. Extract `usage` fields defensively
+  (`json_typeof(...) = 'number'`) and cast sums explicitly. The shared CTE in
+  `internal/store/store.go` is the single extraction point — extend it there.
+- **API**: JSON error bodies are `{"error": "..."}`. Keep Go structs in
+  `internal/store/` and the mirrored TS interfaces in `web/src/lib/api.ts`
+  aligned when either changes.
+- **Frontend**: Svelte 5 runes (`$state`, `$derived`, `$props`, `$effect`).
+  Import ECharts from `echarts/core` and register only the modules used, to
+  keep the bundle small.
+- **Auth**: never implement credential handling. Auth is delegated to an
+  upstream proxy via `AUTH_HEADER`; the tracker only checks presence and logs
+  the identity. Do not expose the service on a public interface without a
+  proxy.
+- **Secrets**: never commit `.env` or real DSNs. Use `.env.example` for
+  documentation.
+- **Comments**: only where they explain non-obvious intent, contracts, or
+  schema assumptions.
+
+## Quick facts
+
+- Source table: `chat_message` (`role='assistant'`, `usage IS NOT NULL`,
+  `created_at` in epoch seconds).
+- Cost: `usage.cost` in USD; missing cost counts as `0` while tokens still
+  count.
+- Backend port: `:8080` (`LISTEN_ADDR`). Health: `GET /api/health`.
+- Main endpoint: `GET /api/usage?from=&to=&groupBy=model|user|chat|day`.
+- Runtime image: `distroless/static-debian12:nonroot`, no shell.

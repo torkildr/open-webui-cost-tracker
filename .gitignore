@@ -1,0 +1,16 @@
+# Binaries
+/bin/
+/owui-cost-tracker
+
+# Frontend
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# Environment / secrets
+.env
+*.local
+
+# Editor / OS
+.DS_Store
+*.log
