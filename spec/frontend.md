@@ -67,7 +67,9 @@ web/
     ├── App.svelte      # dashboard: controls, totals, chart, table
     └── lib/
         ├── api.ts          # typed fetch client
-        ├── format.ts       # currency/token formatting
+        ├── format.ts       # currency/token/bucket-label formatting
+        ├── route.ts        # URL <-> view state
+        ├── *.test.ts       # Vitest unit tests
         ├── theme.svelte.ts # reactive theme + chart colors
         ├── Chart.svelte    # ECharts wrapper
         └── ChatDistribution.svelte # "Per chat" view
@@ -202,6 +204,8 @@ A thin ECharts wrapper:
 | `formatTokens`   | Compact notation (`1.2M`).                                           |
 | `formatInt`      | Grouped integer.                                                     |
 | `formatAxisCost` | Compact axis labels (`$1.2k`, `$0.042`, `$0`).                       |
+| `formatTimeBucket` | `YYYY-MM-DD` / `YYYY-MM-DDTHH:00` as local wall time; anything else returned unchanged (never throws). |
+| `chatBucketLabel` | Distribution bucket labels (`No cost`, `< $0.0001`, `$0.01–0.02`, `≥ 1K`). |
 
 ## API client (`lib/api.ts`)
 

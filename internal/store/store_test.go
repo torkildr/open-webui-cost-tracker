@@ -1,0 +1,325 @@
+package store
+
+// Integration tests against a real Postgres. They run when TEST_DATABASE_URL
+// points at a server where the user may create databases (the dev compose db
+// qualifies; `make test` sets it up). Each run creates and drops its own
+// database, loads the dev mock schema, and inserts the fixtures below.
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+var testStore *Store
+
+func TestMain(m *testing.M) {
+	os.Exit(runMain(m))
+}
+
+func runMain(m *testing.M) int {
+	admin := os.Getenv("TEST_DATABASE_URL")
+	if admin == "" {
+		return m.Run()
+	}
+	ctx := context.Background()
+	name := fmt.Sprintf("owui_test_%d", time.Now().UnixNano())
+
+	conn, err := pgx.Connect(ctx, admin)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "connect TEST_DATABASE_URL:", err)
+		return 1
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+		fmt.Fprintln(os.Stderr, "create test database:", err)
+		return 1
+	}
+	defer conn.Exec(ctx, "DROP DATABASE "+name+" WITH (FORCE)")
+
+	u, err := url.Parse(admin)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "parse TEST_DATABASE_URL:", err)
+		return 1
+	}
+	u.Path = "/" + name
+	if err := setupDatabase(ctx, u.String()); err != nil {
+		fmt.Fprintln(os.Stderr, "set up test database:", err)
+		return 1
+	}
+	testStore, err = New(ctx, u.String())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "open store:", err)
+		return 1
+	}
+	defer testStore.Close()
+	return m.Run()
+}
+
+func setupDatabase(ctx context.Context, dsn string) error {
+	conn, err := pgx.Connect(ctx, dsn)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
+	for _, f := range []string{"../../dev/db/initdb/01-schema.sql", "../../dev/db/initdb/02-mock.sql", "testdata/fixtures.sql"} {
+		sql, err := os.ReadFile(f)
+		if err != nil {
+			return err
+		}
+		// No arguments: the simple protocol allows multiple statements.
+		if _, err := conn.Exec(ctx, string(sql)); err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+	}
+	return nil
+}
+
+func requireDB(t *testing.T) *Store {
+	t.Helper()
+	if testStore == nil {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	return testStore
+}
+
+// January 2026 contains all in-range fixtures; see testdata/fixtures.sql.
+var (
+	janFrom = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Unix()
+	janTo   = time.Date(2026, 1, 31, 23, 59, 59, 0, time.UTC).Unix()
+	marFrom = time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC).Unix()
+	marTo   = time.Date(2026, 3, 31, 23, 59, 59, 0, time.UTC).Unix()
+)
+
+func approx(t *testing.T, what string, got, want float64) {
+	t.Helper()
+	if math.Abs(got-want) > 1e-9 {
+		t.Errorf("%s = %v, want %v", what, got, want)
+	}
+}
+
+func TestSummary(t *testing.T) {
+	s := requireDB(t)
+	got, err := s.Summary(context.Background(), janFrom, janTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// String cost and missing cost count as 0; the December message is out of range.
+	approx(t, "cost", got.Cost, 2.9)
+	want := Totals{Cost: got.Cost, InputTokens: 3430, OutputTokens: 872, TotalTokens: 4302, Requests: 7, Users: 2, Chats: 4}
+	if got != want {
+		t.Errorf("Summary = %+v, want %+v", got, want)
+	}
+}
+
+func TestBreakdownByModel(t *testing.T) {
+	s := requireDB(t)
+	rows, err := s.Breakdown(context.Background(), ByModel, janFrom, janTo, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, len(rows))
+	for i, r := range rows {
+		keys[i] = r.Key
+	}
+	if want := "claude-sonnet-4,gpt-4o,unknown,llama3.1:8b"; strings.Join(keys, ",") != want {
+		t.Fatalf("keys = %v, want %s (cost desc)", keys, want)
+	}
+	approx(t, "claude cost", rows[0].Cost, 2.05)
+	approx(t, "gpt-4o cost", rows[1].Cost, 0.75)
+	if r := rows[1]; r.Requests != 3 || r.InputTokens != 1110 || r.TotalTokens != 1365 || r.Chats != 2 || r.Users != 2 {
+		t.Errorf("gpt-4o row = %+v", r)
+	}
+	if r := rows[0]; r.InputTokens != 2000 || r.OutputTokens != 507 {
+		t.Errorf("claude row = %+v: non-numeric input_tokens should count as 0", r)
+	}
+}
+
+func TestBreakdownByUserUsesNames(t *testing.T) {
+	s := requireDB(t)
+	rows, err := s.Breakdown(context.Background(), ByUser, janFrom, janTo, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v, want 2", rows)
+	}
+	if rows[0].Key != "u-a" || rows[0].Label != "Alice" {
+		t.Errorf("row 0 = %+v, want u-a labelled Alice", rows[0])
+	}
+	if rows[1].Key != "u-b" || rows[1].Label != "bob@example.test" {
+		t.Errorf("row 1 = %+v, want u-b labelled by email (empty name)", rows[1])
+	}
+	approx(t, "alice cost", rows[0].Cost, 2.8)
+}
+
+func TestBreakdownByDayHonorsTimezone(t *testing.T) {
+	s := requireDB(t)
+	ctx := context.Background()
+
+	utc, err := s.Breakdown(ctx, ByDay, janFrom, janTo, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(utc) != 1 || utc[0].Key != "2026-01-10" {
+		t.Fatalf("UTC rows = %+v, want a single 2026-01-10 row", utc)
+	}
+
+	oslo, err := s.Breakdown(ctx, ByDay, janFrom, janTo, "Europe/Oslo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(oslo) != 2 || oslo[0].Key != "2026-01-11" || oslo[1].Key != "2026-01-10" {
+		t.Fatalf("Oslo rows = %+v, want 2026-01-11 then 2026-01-10", oslo)
+	}
+	approx(t, "Oslo 01-11 cost", oslo[0].Cost, 2.0)
+}
+
+func TestTimeseriesHourly(t *testing.T) {
+	s := requireDB(t)
+	pts, err := s.Timeseries(context.Background(), ByModel, IntervalHour, janFrom, janTo, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, p := range pts {
+		if p.Time == "2026-01-10T23:00" && p.Key == "claude-sonnet-4" {
+			found = true
+			approx(t, "23:00 claude cost", p.Cost, 2.0)
+		}
+	}
+	if !found {
+		t.Errorf("no 2026-01-10T23:00 claude-sonnet-4 point in %+v", pts)
+	}
+}
+
+func TestModels(t *testing.T) {
+	s := requireDB(t)
+	got, err := s.Models(context.Background(), janFrom, janTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "claude-sonnet-4,gpt-4o,llama3.1:8b"; strings.Join(got, ",") != want {
+		t.Errorf("Models = %v, want %s", got, want)
+	}
+}
+
+func TestChatStats(t *testing.T) {
+	s := requireDB(t)
+	// Per-chat cost in January: c1 0.75, c2 0, c3 0.1, c4 2.05.
+	st, err := s.ChatStats(context.Background(), ChatMetricCost, janFrom, janTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Count != 4 {
+		t.Fatalf("count = %d, want 4", st.Count)
+	}
+	approx(t, "mean", st.Mean, 0.725)
+	approx(t, "median", st.Median, 0.425)
+	approx(t, "max", st.Max, 2.05)
+	approx(t, "top 10% share", st.Top10Share, 2.05/2.9)
+	approx(t, "top 1% share", st.Top1Share, 2.05/2.9)
+
+	empty, err := s.ChatStats(context.Background(), ChatMetricCost, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if empty != (ChatStats{}) {
+		t.Errorf("empty range stats = %+v, want zero value", empty)
+	}
+}
+
+type bucketWant struct {
+	min   float64
+	max   float64 // -1 for open-ended
+	chats int64
+}
+
+func checkBuckets(t *testing.T, got []ChatBucket, want []bucketWant) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("got %d buckets, want %d: %+v", len(got), len(want), got)
+	}
+	for i, w := range want {
+		g := got[i]
+		gotMax := -1.0
+		if g.Max != nil {
+			gotMax = *g.Max
+		}
+		if g.Min != w.min || gotMax != w.max || g.Chats != w.chats {
+			t.Errorf("bucket %d = [%v, %v) %d chats, want [%v, %v) %d chats", i, g.Min, gotMax, g.Chats, w.min, w.max, w.chats)
+		}
+	}
+}
+
+func TestChatBucketsCost(t *testing.T) {
+	s := requireDB(t)
+	got, err := s.ChatBuckets(context.Background(), ChatMetricCost, janFrom, janTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Zero bucket first; c3 (exactly 0.1) lands in [0.1, 0.2); interior empty
+	// buckets are kept.
+	checkBuckets(t, got, []bucketWant{
+		{0, 0, 1},
+		{0.1, 0.2, 1},
+		{0.2, 0.5, 0},
+		{0.5, 1, 1},
+		{1, 2, 0},
+		{2, 5, 1},
+	})
+	if got[0].TotalTokens != 400 || got[0].Requests != 1 {
+		t.Errorf("zero bucket = %+v, want c2's 400 tokens, 1 request", got[0])
+	}
+}
+
+func TestChatBucketsTokens(t *testing.T) {
+	s := requireDB(t)
+	got, err := s.ChatBuckets(context.Background(), ChatMetricTokens, janFrom, janTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Per-chat tokens: c3 45, c2 400, c1 1350, c4 2507.
+	checkBuckets(t, got, []bucketWant{
+		{20, 50, 1},
+		{50, 100, 0},
+		{100, 200, 0},
+		{200, 500, 1},
+		{500, 1000, 0},
+		{1000, 2000, 1},
+		{2000, 5000, 1},
+	})
+}
+
+func TestChatBucketsOpenEnds(t *testing.T) {
+	s := requireDB(t)
+	got, err := s.ChatBuckets(context.Background(), ChatMetricCost, marFrom, marTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(costEdges)+1 {
+		t.Fatalf("got %d buckets, want all %d", len(got), len(costEdges)+1)
+	}
+	first, last := got[0], got[len(got)-1]
+	if first.Min != 0 || first.Max == nil || *first.Max != costEdges[0] || first.Chats != 1 {
+		t.Errorf("first bucket = %+v, want [0, %v) with 1 chat", first, costEdges[0])
+	}
+	if last.Min != 1000 || last.Max != nil || last.Chats != 1 {
+		t.Errorf("last bucket = %+v, want [1000, ∞) with 1 chat", last)
+	}
+
+	none, err := s.ChatBuckets(context.Background(), ChatMetricCost, 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if none == nil || len(none) != 0 {
+		t.Errorf("empty range buckets = %#v, want non-nil empty slice", none)
+	}
+}

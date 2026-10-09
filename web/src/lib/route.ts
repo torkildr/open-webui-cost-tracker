@@ -39,16 +39,15 @@ export function defaultSort(view: View): { sort: SortKey; dir: SortDir } {
 	return view === 'day' ? { sort: 'label', dir: 'desc' } : { sort: 'cost', dir: 'desc' };
 }
 
-function basePath() {
-	return new URL(document.baseURI).pathname;
-}
-
 /**
  * Parses the current location. `view` is undefined at the root (or an unknown
  * path) so the caller can fall back to the last-used view.
  */
-export function parseRoute(loc: { pathname: string; search: string }): Partial<Route> {
-	const base = basePath();
+export function parseRoute(
+	loc: { pathname: string; search: string },
+	baseURI: string = document.baseURI
+): Partial<Route> {
+	const base = new URL(baseURI).pathname;
 	const rel = loc.pathname.startsWith(base) ? loc.pathname.slice(base.length) : '';
 	const q = new URLSearchParams(loc.search);
 	const out: Partial<Route> = {};
@@ -71,7 +70,7 @@ export function parseRoute(loc: { pathname: string; search: string }): Partial<R
 }
 
 /** Absolute URL for a route, under the current base path. */
-export function formatRoute(r: Route): string {
+export function formatRoute(r: Route, baseURI: string = document.baseURI): string {
 	const q = new URLSearchParams();
 	if (r.period === 'custom') {
 		q.set('from', r.from);
@@ -88,5 +87,5 @@ export function formatRoute(r: Route): string {
 		}
 	}
 	const search = q.toString();
-	return new URL(slugs[r.view] + (search ? `?${search}` : ''), document.baseURI).href;
+	return new URL(slugs[r.view] + (search ? `?${search}` : ''), baseURI).href;
 }

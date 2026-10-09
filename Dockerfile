@@ -10,7 +10,7 @@ WORKDIR /app
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
-RUN npm run check && npm run build
+RUN npm run check && npm test && npm run build
 
 # ---- Backend: build a static Go binary with the frontend embedded ----------
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS backend
@@ -24,7 +24,7 @@ COPY internal/ ./internal/
 COPY --from=frontend /app/dist ./web/dist
 RUN --mount=type=cache,target=/go/pkg/mod \
 	--mount=type=cache,target=/root/.cache/go-build \
-	go vet ./... && \
+	go vet ./... && go test ./... && \
 	GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/tracker .
 
 # ---- Runtime: minimal image (~15 MB) ---------------------------------------

@@ -37,8 +37,9 @@ Execution order per request, outermost first:
    `duration`, `user`) and captures the status code.
 3. **withTimeout** — wraps the request context with `QUERY_TIMEOUT`
    (default `30s`), bounding DB work.
-4. **authHeader** — if `AUTH_HEADER` is configured, requires it and stores its
-   value in the request context for logging. This is the *only* auth check.
+4. **authHeader** — if `AUTH_HEADER` is configured, requires it. This is the
+   *only* auth check. `logRequests` reads the same header directly for the
+   `user` field.
 5. **base** — only when `BASE_PATH` is set: an outer `ServeMux` that strips
    the prefix (`http.StripPrefix`), redirects the bare prefix to its trailing
    slash form, and `404`s everything else. Logging sees the full path.
@@ -78,9 +79,9 @@ sum them would transfer far more data for no benefit.
 The `Dockerfile` is a three-stage build:
 
 ```
-node:24-alpine      ──▶ npm ci && npm run check && npm run build → /app/dist
-golang:1.27-alpine  ──▶ go mod download && go vet && go build    → /out/tracker
-distroless/static   ──▶ COPY tracker, ENTRYPOINT                  → runtime image (~15 MB)
+node:24-alpine      ──▶ npm ci && check && test && build            → /app/dist
+golang:1.27-alpine  ──▶ go mod download && vet && test && build     → /out/tracker
+distroless/static   ──▶ COPY tracker, ENTRYPOINT                     → runtime image (~15 MB)
 ```
 
 Key details:
@@ -98,7 +99,8 @@ Key details:
 - Only `main.go`, `internal/`, and the built `web/dist` enter the Go stage, so
   doc or config edits do not invalidate the Go build layers. npm, Go module,
   and Go build caches use `RUN --mount=type=cache`.
-- `svelte-check` and `go vet` run as part of the image build, so a passing
+- `svelte-check`, Vitest, `go vet`, and Go tests run as part of the image
+  build (SQL tests skip without a database; `make test` runs them), so a passing
   build is the verification gate.
 - `CGO_ENABLED=0` plus pure-Go `pgx` yields a static binary.
 - `time/tzdata` is imported so `time.LoadLocation` works without OS tzdata.

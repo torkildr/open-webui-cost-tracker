@@ -1,25 +1,12 @@
 <script lang="ts">
 	import Chart from './Chart.svelte';
 	import type { ChatBucket, ChatDistributionResponse, ChatMetric } from './api';
-	import { formatCost, formatInt, formatTokens } from './format';
+	import { chatBucketLabel as bucketLabel, formatCost, formatInt, formatTokens } from './format';
 	import { otherColor, seriesColors, theme, type ChartTheme } from './theme.svelte';
 
 	let { data, metric }: { data: ChatDistributionResponse; metric: ChatMetric } = $props();
 
 	const isZero = (b: ChatBucket) => b.max === 0;
-
-	function edge(v: number, m: ChatMetric) {
-		if (m === 'tokens') return formatTokens(v);
-		// Bucket edges are exact 1-2-5 values; show them unpadded ($0.005, $20).
-		return `$${v.toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
-	}
-
-	function bucketLabel(b: ChatBucket, m: ChatMetric) {
-		if (isZero(b)) return m === 'cost' ? 'No cost' : 'No tokens';
-		if (b.max === null) return `≥ ${edge(b.min, m)}`;
-		if (b.min === 0) return `< ${edge(b.max, m)}`;
-		return `${edge(b.min, m)}–${edge(b.max, m).replace('$', '')}`;
-	}
 
 	const value = (b: ChatBucket, m: ChatMetric) => (m === 'cost' ? b.cost : b.total_tokens);
 	const fmtMetric = (v: number, m: ChatMetric) => (m === 'cost' ? formatCost(v) : formatTokens(v));

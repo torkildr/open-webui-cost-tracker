@@ -482,6 +482,43 @@ library.
 
 ---
 
+## D20. Test strategy
+
+**Context.** All verification had been manual (type checks, API probes,
+browser runs). Several bugs were only found by hand: the `groupBy=user`
+`GROUP BY` error, access logs reporting every status as `200`, `null` instead
+of `[]`, and a UI crash on view switches.
+
+**Decision.** Three suites, all run in containers by `make test`:
+
+- **Go unit tests**, standard library only: time parsing, series folding,
+  config/`BASE_PATH` validation, histogram edges, router/SPA/middleware via
+  `httptest` and `fstest.MapFS` with a nil store.
+- **Go SQL tests** against real Postgres (`TEST_DATABASE_URL`): a throwaway
+  database per run with the dev mock schema and a small hand-checkable fixture
+  file; exact assertions on every store query, including aliases, malformed
+  values, timezone bucketing, and the chat distribution.
+- **Frontend unit tests** with Vitest (dev dependency) in Node: route
+  parse/format, formatting, bucket labels.
+
+**Rationale.** All aggregation is SQL (D5), so SQL tests against Postgres give
+the most confidence; mocks would not catch Postgres semantics such as the
+`GROUP BY` error. Reusing the dev mock schema and compose database avoids a
+testcontainers dependency. Vitest shares Vite's config and needs no DOM
+library once logic lives in plain `.ts` modules.
+
+**Consequences.**
+
+- New dev dependency: `vitest`.
+- The mock schema is now load-bearing for tests; it must track the columns the
+  tracker reads (already required by D12).
+- Writing the tests found two more bugs: the access log never recorded the
+  user (the identity was attached to an inner request context), and lenient
+  `Date` parsing let malformed bucket labels render as times.
+- No browser end-to-end tests or CI yet (open questions).
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -497,8 +534,8 @@ Tracked as potential future work; none are required for the MVP.
 5. **Server-side series limit.** `MAX_SERIES` only folds the response; the
    query still returns all buckets. A SQL-side cap (or a second query for only
    the top keys) may be needed at high cardinality.
-6. **Tests.** No automated tests exist yet. High-value targets: `parseTimeParam`,
-   `limitSeries`, and SQL behavior against the mock Postgres (D12).
+6. ~~**Tests.**~~ Unit, SQL, and frontend unit tests added in D20. Remaining:
+   browser end-to-end tests (Playwright) and CI.
 7. **Schema-drift detection.** A startup check for the expected `chat_message`
    columns would turn a cryptic query error into a clear message after an
    upstream migration.
@@ -514,3 +551,5 @@ Tracked as potential future work; none are required for the MVP.
 11. **i18n.** Open WebUI is localized; the tracker is English only.
 12. **Small-bucket suppression.** The chat distribution could merge or hide
     buckets below a minimum chat count (k-anonymity style), see D18.
+13. **End-to-end tests and CI.** Playwright for routing/legend/view switching,
+    and a CI workflow running `make image` and `make test` with Postgres.

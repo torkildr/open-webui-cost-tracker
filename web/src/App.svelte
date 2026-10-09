@@ -9,7 +9,13 @@
 		type GroupRow,
 		type UsageResponse
 	} from './lib/api';
-	import { formatAxisCost, formatCost, formatInt, formatTokens } from './lib/format';
+	import {
+		formatAxisCost,
+		formatCost,
+		formatInt,
+		formatTimeBucket,
+		formatTokens
+	} from './lib/format';
 	import { otherColor, seriesColors, theme, type ChartTheme } from './lib/theme.svelte';
 	import {
 		defaultSort,
@@ -223,13 +229,8 @@
 	});
 
 	// Buckets are calendar labels in `timezone`; parse them as local wall time.
-	// Falls back to the raw label rather than throwing on anything unexpected.
-	function formatBucket(t: string, day: Intl.DateTimeFormat, hour: Intl.DateTimeFormat) {
-		const d = new Date(t.length === 10 ? `${t}T00:00:00` : `${t}:00`);
-		return Number.isNaN(d.getTime()) ? t : (t.length === 10 ? day : hour).format(d);
-	}
-	const axisLabel = (t: string) => formatBucket(t, dayFormat, hourFormat);
-	const tooltipLabel = (t: string) => formatBucket(t, longFormat, longHourFormat);
+	const axisLabel = (t: string) => formatTimeBucket(t, dayFormat, hourFormat);
+	const tooltipLabel = (t: string) => formatTimeBucket(t, longFormat, longHourFormat);
 
 	function escapeHtml(s: string) {
 		return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

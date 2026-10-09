@@ -69,6 +69,7 @@ the authoritative verification.
 ```sh
 make dev      # mock DB + live-reload API + Vite (compose.dev.yaml)
 make check    # go vet + svelte-check in containers
+make test     # Go (incl. SQL against the mock Postgres) + Vitest
 make image    # production image
 make seed / reset / psql   # mock data, see README
 ```
@@ -76,8 +77,26 @@ make seed / reset / psql   # mock data, see README
 Use the mock DB to verify SQL changes against the edge cases in
 `mock.seed()`; extend the seed when adding a new case the SQL must handle.
 
-There are no automated tests yet (see open questions in
-`spec/decisions.md`). When adding any, update this file and the spec.
+### Tests
+
+`make test` runs everything in containers (see
+[spec/decisions.md](spec/decisions.md#d20-test-strategy)):
+
+| Suite | Location | Notes |
+| ----- | -------- | ----- |
+| Go unit | `internal/*/*_test.go` | Standard library only; HTTP via `httptest`, SPA via `fstest.MapFS`, no database. |
+| Go SQL | `internal/store/store_test.go` | Real Postgres. Needs `TEST_DATABASE_URL` (a role that may `CREATE DATABASE`); creates and drops a throwaway database, loads `dev/db/initdb/01-02` and `internal/store/testdata/fixtures.sql`. Skipped when unset. |
+| Frontend | `web/src/**/*.test.ts` | Vitest in Node (no DOM). Keep logic in `.ts` modules so it is testable. |
+
+The image build runs Go unit tests (SQL tests skip there) and Vitest, so a
+passing `make image` means those passed.
+
+- Every bug fix gets a regression test where feasible.
+- SQL changes: add or adjust a fixture row in `testdata/fixtures.sql` and
+  assert the exact expected aggregate; keep expected values derivable by hand
+  from the fixtures.
+- Browser behavior (routing, legend, view switching) has no automated
+  coverage yet; verify manually (Playwright is an open question).
 
 ## Conventions
 

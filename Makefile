@@ -48,8 +48,12 @@ check: ## go vet + svelte-check, in containers
 	$(DEV) run --rm --no-deps api go vet ./...
 	$(DEV) run --rm --no-deps web sh -c '[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; npm run check'
 
-test: ## go test, in a container
-	$(DEV) run --rm --no-deps api go test ./...
+TEST_DB := postgresql://openwebui:password@db:5432/openwebui
+
+test: ## All tests in containers: Go (SQL against the mock Postgres) + frontend
+	$(DEV) up -d --wait db
+	$(DEV) run --rm -e TEST_DATABASE_URL=$(TEST_DB) api go test -count=1 ./...
+	$(DEV) run --rm --no-deps web sh -c '[ node_modules/.package-lock.json -nt package-lock.json ] || npm ci --no-audit --no-fund; npm test'
 
 image: ## Build the production image
 	$(ENGINE) build -t $(IMAGE) .

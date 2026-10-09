@@ -159,7 +159,8 @@ user-role messages without usage.
 
 ```sh
 make check   # go vet + svelte-check
-make image   # production image (also runs both checks)
+make test    # Go unit + SQL tests (against the mock Postgres) + Vitest
+make image   # production image (runs checks, Go unit tests and Vitest)
 ```
 
 ## Docker

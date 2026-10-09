@@ -1,0 +1,207 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"owui-cost-tracker/internal/config"
+)
+
+const indexHTML = `<!doctype html><html><head><title>t</title></head><body></body></html>`
+
+func webFS() fstest.MapFS {
+	return fstest.MapFS{
+		"index.html":         {Data: []byte(indexHTML)},
+		"assets/app-abc.js":  {Data: []byte("console.log(1)")},
+		"favicon.svg":        {Data: []byte("<svg/>")},
+		"assets/sub/x.css":   {Data: []byte("a{}")},
+	}
+}
+
+// newTestServer builds a handler without a database. Only routes that do not
+// touch the store may be exercised.
+func newTestServer(cfg config.Config) http.Handler {
+	if cfg.QueryTimeout == 0 {
+		cfg.QueryTimeout = time.Second
+	}
+	return NewServer(cfg, nil, webFS()).Handler()
+}
+
+func get(t *testing.T, h http.Handler, path string, header ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	for i := 0; i+1 < len(header); i += 2 {
+		req.Header.Set(header[i], header[i+1])
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestSPAServesIndexWithBaseHref(t *testing.T) {
+	for _, base := range []string{"", "/cost", "/a/b"} {
+		h := newTestServer(config.Config{BasePath: base})
+		for _, p := range []string{"/", "/models", "/users?period=7d", "/deep/unknown/path", "/assets/", "/index.html"} {
+			rec := get(t, h, base+p)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("base %q GET %s: status %d", base, p, rec.Code)
+			}
+			body := rec.Body.String()
+			if want := `<head><base href="` + base + `/">`; !strings.Contains(body, want) {
+				t.Errorf("base %q GET %s: body lacks %q: %s", base, p, want, body)
+			}
+			if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+				t.Errorf("base %q GET %s: Cache-Control %q, want no-cache", base, p, cc)
+			}
+		}
+	}
+}
+
+func TestSPAServesFilesWithCaching(t *testing.T) {
+	h := newTestServer(config.Config{BasePath: "/cost"})
+
+	rec := get(t, h, "/cost/assets/app-abc.js")
+	if rec.Code != http.StatusOK || rec.Body.String() != "console.log(1)" {
+		t.Fatalf("asset: status %d body %q", rec.Code, rec.Body.String())
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("asset Cache-Control = %q, want immutable", cc)
+	}
+
+	rec = get(t, h, "/cost/favicon.svg")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("favicon: status %d", rec.Code)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "" {
+		t.Errorf("non-asset Cache-Control = %q, want none", cc)
+	}
+}
+
+func TestBasePathRouting(t *testing.T) {
+	h := newTestServer(config.Config{BasePath: "/cost"})
+
+	rec := get(t, h, "/cost")
+	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/cost/" {
+		t.Errorf("GET /cost: %d Location %q, want 301 /cost/", rec.Code, rec.Header().Get("Location"))
+	}
+	for _, p := range []string{"/", "/models", "/api/meta", "/costly"} {
+		if rec := get(t, h, p); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s outside prefix: %d, want 404", p, rec.Code)
+		}
+	}
+	if rec := get(t, h, "/cost/api/meta"); rec.Code != http.StatusOK {
+		t.Errorf("GET /cost/api/meta: %d, want 200", rec.Code)
+	}
+}
+
+func TestUnknownAPIPathIsJSON404(t *testing.T) {
+	h := newTestServer(config.Config{})
+	rec := get(t, h, "/api/nope")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status %d, want 404", rec.Code)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body["error"] == "" {
+		t.Errorf("body %q is not a JSON error", rec.Body.String())
+	}
+}
+
+func TestMetaDoesNotOfferChatGrouping(t *testing.T) {
+	rec := get(t, newTestServer(config.Config{MaxSeries: 8, DefaultTimezone: "UTC"}), "/api/meta")
+	var meta struct {
+		GroupBy []string `json:"group_by"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &meta); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range meta.GroupBy {
+		if g == "chat" {
+			t.Errorf("group_by %v must not include chat (D18)", meta.GroupBy)
+		}
+	}
+}
+
+func TestBadRequestsDoNotReachStore(t *testing.T) {
+	h := newTestServer(config.Config{DefaultTimezone: "UTC"})
+	for _, p := range []string{
+		"/api/usage?from=nonsense",
+		"/api/usage?from=2026-02-01&to=2026-01-01",
+		"/api/usage?tz=Mars/Olympus",
+		"/api/usage?interval=week",
+		"/api/chat-distribution?metric=requests",
+	} {
+		if rec := get(t, h, p); rec.Code != http.StatusBadRequest {
+			t.Errorf("GET %s: %d, want 400 (%s)", p, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestMissingFrontendServesAPIOnly(t *testing.T) {
+	h := NewServer(config.Config{QueryTimeout: time.Second}, nil, fstest.MapFS{}).Handler()
+	if rec := get(t, h, "/"); rec.Code != http.StatusNotFound {
+		t.Errorf("GET / without index.html: %d, want 404", rec.Code)
+	}
+}
+
+func TestAuthHeader(t *testing.T) {
+	h := newTestServer(config.Config{AuthHeader: "X-User", AuthHeaderRequired: true})
+	if rec := get(t, h, "/api/meta"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("without header: %d, want 401", rec.Code)
+	}
+	if rec := get(t, h, "/api/meta", "X-User", "alice@example.test"); rec.Code != http.StatusOK {
+		t.Errorf("with header: %d, want 200", rec.Code)
+	}
+
+	optional := newTestServer(config.Config{AuthHeader: "X-User", AuthHeaderRequired: false})
+	if rec := get(t, optional, "/api/meta"); rec.Code != http.StatusOK {
+		t.Errorf("optional header missing: %d, want 200", rec.Code)
+	}
+}
+
+// captureLogs redirects the default slog logger for the duration of a test.
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
+func TestAccessLogRecordsStatusAndUser(t *testing.T) {
+	logs := captureLogs(t)
+	h := newTestServer(config.Config{AuthHeader: "X-User", AuthHeaderRequired: false})
+
+	get(t, h, "/api/nope", "X-User", "bob")
+
+	var entry struct {
+		Msg    string `json:"msg"`
+		Status int    `json:"status"`
+		Path   string `json:"path"`
+		User   string `json:"user"`
+	}
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		if err := json.Unmarshal([]byte(line), &entry); err == nil && entry.Msg == "request" {
+			break
+		}
+	}
+	if entry.Status != http.StatusNotFound || entry.Path != "/api/nope" || entry.User != "bob" {
+		t.Errorf("access log = %+v, want status 404, path /api/nope, user bob", entry)
+	}
+}
+
+func TestRecoverPanic(t *testing.T) {
+	captureLogs(t)
+	h := recoverPanic(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }))
+	rec := get(t, h, "/")
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), `"error"`) {
+		t.Errorf("got %d %q, want 500 JSON error", rec.Code, rec.Body.String())
+	}
+}
