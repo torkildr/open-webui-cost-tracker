@@ -229,7 +229,8 @@ ORDER BY 3 DESC, 1 ASC`, keyExpr, labelExpr, qualifyTotal(totalExpr), join)
 // It is only meaningful for ByModel and ByUser (and ByDay, where key==time).
 func (s *Store) Timeseries(ctx context.Context, groupBy GroupBy, interval Interval, from, to int64, tz string) ([]SeriesPoint, error) {
 	if groupBy != ByModel && groupBy != ByUser && groupBy != ByDay {
-		return nil, nil
+		// Non-nil so the API encodes `[]`, not `null` (see spec/api.md).
+		return []SeriesPoint{}, nil
 	}
 
 	keyExpr := `COALESCE(model_id, 'unknown')`
