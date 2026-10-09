@@ -97,7 +97,8 @@ chain small.
 
 - Handlers and middleware are hand-written (logging, recovery, timeout,
   header auth) — about 200 lines total.
-- Go 1.23+ required.
+- Go 1.23+ required (language version in `go.mod`); the build toolchain is
+  newer, see D13.
 - JSON encoding uses `encoding/json` with struct tags; response shapes are
   duplicated between Go structs and TypeScript types. Keep them in sync when
   the API changes (see [api.md](api.md)).
@@ -269,6 +270,50 @@ the tokens, not the price") and never breaks aggregation.
 
 ---
 
+## D12. Containerized dev stack with a mock Open WebUI database
+
+**Context.** Local development required a host Go/Node toolchain and a
+reachable Open WebUI Postgres with real data. Neither is guaranteed, and real
+usage data is sensitive and hard to shape for edge cases.
+
+**Decision.** `compose.dev.yaml` runs Postgres with a mock Open WebUI schema
+(`dev/db/initdb/`), the API under `air`, and Vite, all with bind-mounted
+source. Pretend data is created by SQL functions in a separate `mock` schema
+(`mock.seed`, `mock.add_message`, `mock.reset`), driven by `Makefile` targets.
+
+**Rationale.** SQL functions keep the mock self-contained in the database
+image: no seed binary, usable from any `psql`, and the tracker itself stays
+read-only (D3). Deterministic seeding with deliberate edge cases (aliases,
+string cost, missing cost, `NULL` model) exercises the extraction SQL; it
+found the `groupBy=user` `GROUP BY` bug on first run. Polling watchers are
+used because inotify does not cross macOS bind mounts reliably.
+
+**Consequences.**
+
+- The mock schema duplicates part of Open WebUI's schema and must be updated
+  when the tracker reads new columns.
+- `air` (`github.com/air-verse/air`) is a dev-image dependency only; it is not
+  in `go.mod` or the runtime image.
+- The seeded DB is a natural fixture for SQL tests (open question 6).
+
+---
+
+## D13. Build toolchain: Go 1.27
+
+**Context.** Images were built with Go 1.23, which is out of support, and
+current `air` requires Go ≥ 1.26.
+
+**Decision.** Build (production and dev) with `golang:1.27-alpine`. Keep
+`go 1.23` in `go.mod` as the minimum language version.
+
+**Rationale.** Supported toolchain with security fixes, no code changes
+required. Raising the `go.mod` directive is a separate step taken only when a
+newer language or stdlib feature is needed.
+
+**Consequences.** Runtime image grew from ~13.7 MB to ~14.6 MB.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -286,7 +331,12 @@ Tracked as potential future work; none are required for the MVP.
    query still returns all buckets. A SQL-side cap (or a second query for only
    the top keys) may be needed at high cardinality.
 6. **Tests.** No automated tests exist yet. High-value targets: `parseTimeParam`,
-   `limitSeries`, and SQL behavior against a seeded Postgres.
+   `limitSeries`, and SQL behavior against the mock Postgres (D12).
 7. **Schema-drift detection.** A startup check for the expected `chat_message`
    columns would turn a cryptic query error into a clear message after an
    upstream migration.
+8. **Container healthcheck.** The distroless image has no shell or HTTP
+   client, so compose cannot healthcheck it. A `-healthcheck` flag on the
+   binary would allow it.
+9. **Duplicate user names.** Time-series legends use row labels; two users
+   with the same display name would be indistinguishable in the chart.

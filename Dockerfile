@@ -6,17 +6,17 @@ WORKDIR /app
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
-RUN npm run build
+RUN npm run check && npm run build
 
 # ---- Backend: build a static Go binary with the frontend embedded ----------
-FROM golang:1.23-alpine AS backend
+FROM golang:1.27-alpine AS backend
 WORKDIR /src
-RUN apk add --no-cache git
-COPY go.mod ./
+ENV CGO_ENABLED=0 GOFLAGS=-mod=readonly
+COPY go.mod go.sum ./
+RUN go mod download
 COPY . .
 COPY --from=frontend /app/dist ./web/dist
-ENV GOFLAGS=-mod=mod CGO_ENABLED=0
-RUN go mod tidy && go build -trimpath -ldflags="-s -w" -o /out/tracker .
+RUN go vet ./... && go build -trimpath -ldflags="-s -w" -o /out/tracker .
 
 # ---- Runtime: minimal image (~20 MB) ---------------------------------------
 FROM gcr.io/distroless/static-debian12:nonroot

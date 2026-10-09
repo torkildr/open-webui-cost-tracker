@@ -75,8 +75,8 @@ sum them would transfer far more data for no benefit.
 The `Dockerfile` is a three-stage build:
 
 ```
-node:22-alpine      ──▶ npm ci && npm run build        → /app/dist
-golang:1.23-alpine  ──▶ go mod tidy && go build        → /out/tracker
+node:22-alpine      ──▶ npm ci && npm run check && npm run build → /app/dist
+golang:1.27-alpine  ──▶ go mod download && go vet && go build    → /out/tracker
 distroless/static   ──▶ COPY tracker, ENTRYPOINT       → runtime image (~20 MB)
 ```
 
@@ -86,8 +86,11 @@ Key details:
   `//go:embed all:web/dist` requires the directory to contain files. A
   `web/dist/.gitkeep` placeholder keeps `go build` working before the first
   frontend build; Vite's `emptyOutDir` removes it on real builds.
-- The backend stage runs `go mod tidy` with `GOFLAGS=-mod=mod`, so `go.sum` is
-  regenerated during the build and no vendored modules are required.
+- The backend stage builds with `GOFLAGS=-mod=readonly` against the committed
+  `go.sum`; dependencies are downloaded in a separate cached layer. A stale
+  `go.sum` fails the build instead of being silently rewritten.
+- `svelte-check` and `go vet` run as part of the image build, so a passing
+  build is the verification gate.
 - `CGO_ENABLED=0` plus pure-Go `pgx` yields a static binary.
 - `time/tzdata` is imported so `time.LoadLocation` works without OS tzdata.
 - The runtime image runs as the distroless `nonroot` user.
@@ -96,9 +99,40 @@ Key details:
 The host may not have Go/Node installed.
 
 ```sh
-docker build -t owui-cost-tracker:latest .
-docker compose up --build
+make image        # docker/podman build -t owui-cost-tracker:latest .
+make check        # go vet + svelte-check in the dev containers
 ```
+
+## Production topology
+
+One container: the static binary serves `/api/*` and the embedded SPA. No
+sidecars, no separate asset server. `docker-compose.yaml` runs that image
+against an existing Open WebUI database.
+
+## Development stack
+
+`compose.dev.yaml` (driven by the `Makefile`) runs three containers; nothing
+needs to be installed on the host besides Docker or Podman.
+
+```
+Browser :5173 ──▶ web (node:22, Vite HMR) ──/api──▶ api (golang:1.27 + air) ──▶ db (postgres:17, mock schema)
+                                                     :8080                         :55432
+```
+
+| Service | Image / source        | Notes                                                                 |
+| ------- | --------------------- | --------------------------------------------------------------------- |
+| `db`    | `postgres:17-alpine`  | Init scripts in `dev/db/initdb/`: schema, `mock.*` helpers, seed.     |
+| `api`   | `dev/api.Dockerfile`  | Repo bind-mounted at `/src`; `air` (`dev/air.toml`) rebuilds on `.go` changes. |
+| `web`   | `node:22-alpine`      | `web/` bind-mounted; `node_modules` in a named volume; `API_PROXY_TARGET=http://api:8080`. |
+
+- File watching uses polling (air `poll`, Vite `VITE_USE_POLLING`) because
+  bind mounts from a macOS host do not reliably deliver inotify events.
+- Go module/build caches and `node_modules` live in named volumes, so
+  restarts are fast and host artifacts never leak into the containers.
+- The `db` healthcheck uses TCP so the API waits until init scripts
+  (including seeding) have finished.
+- The mock schema is the subset of Open WebUI tables the tracker reads; see
+  [data-model.md](data-model.md#mock-database-development).
 
 ## Database access
 

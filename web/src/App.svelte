@@ -104,8 +104,9 @@
 				const i = idx.get(p.time);
 				if (arr && i !== undefined) arr[i] += valueOf(p, m);
 			}
+			const labels = new Map(d.rows.map((r) => [r.key, r.label]));
 			series = d.series_keys.map((k) => ({
-				name: k,
+				name: labels.get(k) ?? k,
 				type: 'line',
 				stack: 'total',
 				areaStyle: {},
@@ -281,7 +282,7 @@
 									{/if}
 								</tr>
 							{:else}
-								<tr><td colspan="5" class="empty">No usage in this range.</td></tr>
+								<tr><td colspan={groupBy === 'model' || groupBy === 'day' ? 5 : 4} class="empty">No usage in this range.</td></tr>
 							{/each}
 						</tbody>
 					</table>

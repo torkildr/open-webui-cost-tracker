@@ -169,7 +169,7 @@ FROM u`
 
 // Breakdown returns per-group aggregates for the requested dimension.
 func (s *Store) Breakdown(ctx context.Context, groupBy GroupBy, from, to int64, tz string) ([]GroupRow, error) {
-	var keyExpr, labelExpr, join, groupExpr string
+	var keyExpr, labelExpr, join string
 	args := []any{from, to}
 
 	switch groupBy {
@@ -188,7 +188,6 @@ func (s *Store) Breakdown(ctx context.Context, groupBy GroupBy, from, to int64, 
 		labelExpr = keyExpr
 		args = append(args, tz)
 	}
-	groupExpr = keyExpr
 
 	q := usageCTE + fmt.Sprintf(`
 SELECT
@@ -203,8 +202,8 @@ SELECT
 	COUNT(DISTINCT u.chat_id)::bigint
 FROM u
 %s
-GROUP BY %s
-ORDER BY 3 DESC, 1 ASC`, keyExpr, labelExpr, qualifyTotal(totalExpr), join, groupExpr)
+GROUP BY 1, 2
+ORDER BY 3 DESC, 1 ASC`, keyExpr, labelExpr, qualifyTotal(totalExpr), join)
 
 	rows, err := s.pool.Query(ctx, q, args...)
 	if err != nil {

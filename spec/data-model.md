@@ -126,6 +126,30 @@ requested display timezone *before* bucketing.
 Time series are produced only for `model`, `user`, and `day`. `chat` has no
 meaningful time series and returns `timeseries: []`.
 
+## Mock database (development)
+
+`dev/db/initdb/01-schema.sql` recreates `"user"`, `chat`, and `chat_message`
+with the columns and indexes above. It must track upstream whenever the
+tracker starts reading a new column.
+
+`dev/db/initdb/02-mock.sql` adds a separate `mock` schema (never present in a
+real Open WebUI database):
+
+| Function | Purpose |
+| -------- | ------- |
+| `mock.add_message(model, user, input, output, cost, at, chat, usage)` | Insert one assistant message (and its user prompt); creates user/chat on demand. `usage` overrides the generated payload verbatim. |
+| `mock.add_user(id, name, email)` | Insert a user if absent. |
+| `mock.seed(days, users, per_day, seed)` | Append a deterministic history ending now, with weekday/office-hour shape. |
+| `mock.reset()` | Truncate all three tables. |
+
+`mock.seed()` covers the edge cases the extraction SQL must handle: canonical
+usage with cost, Ollama rows (canonical + native aliases, no cost), alias-only
+rows, string-typed `cost`, `NULL` `model_id`, and user-role rows without usage.
+Prices live in `mock.model` (USD per 1M tokens) and are illustrative only.
+
+`dev/db/initdb/03-seed.sh` calls `mock.seed()` on first init unless
+`MOCK_SEED=0`.
+
 ## Data volume considerations
 
 - The table can hold millions of rows; all filtering/aggregation is pushed to

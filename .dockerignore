@@ -9,3 +9,6 @@ README.md
 Makefile
 .env
 *.log
+compose.dev.yaml
+dev/
+bin/

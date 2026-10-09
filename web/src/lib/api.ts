@@ -33,6 +33,8 @@ export interface SeriesPoint {
 export interface RangeInfo {
 	from: string;
 	to: string;
+	from_unix: number;
+	to_unix: number;
 	timezone: string;
 	interval?: string;
 	groupBy?: string;

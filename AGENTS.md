@@ -53,23 +53,28 @@ the spec wrong is incomplete.
 | `internal/store/`          | pgx pool; all SQL, types, and aggregation.                      |
 | `internal/api/`            | Router, middleware, handlers, JSON helpers.                     |
 | `web/`                     | Svelte 5 + Vite + ECharts SPA; builds to `web/dist`.            |
+| `dev/`                     | Dev-only: API dev image, air config, mock DB init scripts.      |
+| `compose.dev.yaml`         | Dev stack: mock Postgres, API (air), Vite.                      |
 | `spec/`                    | Design documentation.                                           |
 | `Dockerfile`               | Multi-stage: node → golang → distroless/static.                 |
-| `docker-compose.yaml`      | Run the tracker against an existing Open WebUI database.        |
+| `docker-compose.yaml`      | Production-like: run the image against a real Open WebUI DB.   |
 
 ## Build and verify
 
 **Build in Docker (or Podman).** The host toolchain is not guaranteed; do not assume `go`
-or `node` are installed. The image build is the authoritative verification.
+or `node` are installed. The `Makefile` picks `docker` or `podman`
+automatically. The image build (which runs `svelte-check` and `go vet`) is
+the authoritative verification.
 
 ```sh
-docker build -t owui-cost-tracker:latest .
-docker compose up --build
+make dev      # mock DB + live-reload API + Vite (compose.dev.yaml)
+make check    # go vet + svelte-check in containers
+make image    # production image
+make seed / reset / psql   # mock data, see README
 ```
 
-If Docker is unavailable and a host toolchain happens to exist, the equivalent
-checks are `go build ./... && go vet ./...` and, in `web/`,
-`npm run build && npm run check` (`svelte-check`) — but prefer Docker.
+Use the mock DB to verify SQL changes against the edge cases in
+`mock.seed()`; extend the seed when adding a new case the SQL must handle.
 
 There are no automated tests yet (see open questions in
 `spec/decisions.md`). When adding any, update this file and the spec.

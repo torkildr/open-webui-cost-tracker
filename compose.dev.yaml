@@ -1,0 +1,74 @@
+# Local development stack: mock Open WebUI Postgres + live-reloading API + Vite.
+#
+#   make dev            # or: docker compose -f compose.dev.yaml up --build
+#
+# UI:  http://localhost:5173   (Vite, hot reload, proxies /api to the api service)
+# API: http://localhost:8080   (Go, rebuilt by air on change)
+# DB:  localhost:55432         (openwebui / password)
+name: owui-cost-tracker-dev
+
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: openwebui
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: openwebui
+      MOCK_SEED: ${MOCK_SEED:-1}
+      MOCK_SEED_DAYS: ${MOCK_SEED_DAYS:-90}
+      MOCK_SEED_USERS: ${MOCK_SEED_USERS:-12}
+      MOCK_SEED_PER_DAY: ${MOCK_SEED_PER_DAY:-120}
+    volumes:
+      - ./dev/db/initdb:/docker-entrypoint-initdb.d:ro
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - '127.0.0.1:${DB_PORT:-55432}:5432'
+    healthcheck:
+      # TCP check: the temporary init server only listens on the socket.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U openwebui -d openwebui']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: dev/api.Dockerfile
+    environment:
+      DATABASE_URL: postgresql://openwebui:password@db:5432/openwebui
+      AUTH_HEADER: ${AUTH_HEADER:-}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-UTC}
+      MAX_SERIES: ${MAX_SERIES:-8}
+    volumes:
+      - .:/src
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+    ports:
+      - '127.0.0.1:${API_PORT:-8080}:8080'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: docker.io/library/node:22-alpine
+    working_dir: /app
+    # Reinstall only when package-lock.json is newer than the installed tree.
+    command: >-
+      sh -c '[ node_modules/.package-lock.json -nt package-lock.json ] ||
+      npm ci --no-audit --no-fund; exec npm run dev -- --host 0.0.0.0'
+    environment:
+      API_PROXY_TARGET: http://api:8080
+      VITE_USE_POLLING: '1'
+    volumes:
+      - ./web:/app
+      - web-node-modules:/app/node_modules
+    ports:
+      - '127.0.0.1:${WEB_PORT:-5173}:5173'
+    depends_on:
+      - api
+
+volumes:
+  db-data:
+  go-mod:
+  go-build:
+  web-node-modules:

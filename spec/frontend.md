@@ -66,7 +66,8 @@ A thin wrapper around ECharts:
 Built in `buildTimeOption(data, metric, groupBy)`:
 
 - **`groupBy` = `model`/`user`/`chat`**: one stacked area series per key from
-  `series_keys`, values aggregated per `time` bucket from `timeseries`.
+  `series_keys`, values aggregated per `time` bucket from `timeseries`. Series
+  are named by the matching row `label` (e.g. user name instead of user id).
 - **`groupBy` = `day`**: a single area series built directly from `rows`
   (one point per day), since each row already is a time bucket.
 - Y-axis and tooltip format according to `metric` (`formatAxisCost` /
@@ -117,8 +118,9 @@ keep the bundle small.
 - `npm run build` (Vite) emits `web/dist/index.html` plus hashed assets.
 - The Docker build runs this before `go build`, and
   `//go:embed all:web/dist` in `main.go` compiles the assets into the binary.
-- In development, `npm run dev` serves on `:5173` and proxies `/api` to the Go
-  server on `:8080` (see `vite.config.ts`).
-- Verification commands: `npm run build` and `npm run check`
-  (`svelte-check`). Per project convention these run inside Docker during the
-  image build; `svelte-check` can be run in the `node` stage if CI needs it.
+- In development, the `web` container runs `npm run dev` on `:5173` and proxies
+  `/api` to `API_PROXY_TARGET` (default `http://localhost:8080`; the dev compose
+  sets `http://api:8080`). `VITE_USE_POLLING` enables polling file watching
+  for bind mounts. See [architecture.md](architecture.md#development-stack).
+- Verification: `npm run check` (`svelte-check`) and `npm run build` both run in
+  the image build; `make check` runs `svelte-check` in the dev container.

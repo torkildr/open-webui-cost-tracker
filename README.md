@@ -98,26 +98,62 @@ curl -s 'http://localhost:8080/api/usage?from=2026-09-01&to=2026-09-30&groupBy=m
 
 ## Development
 
-Requires Go 1.23+, Node 22+, and a reachable Postgres with the Open WebUI
-schema.
+Everything runs in containers; only Docker or Podman (with compose) is needed.
+The dev stack is a mock Open WebUI Postgres seeded with ~90 days of pretend
+usage, the Go API with live reload ([air](https://github.com/air-verse/air)),
+and the Vite dev server with HMR.
 
 ```sh
-# 1. Build the frontend once so the embed target exists
-make web
+make dev     # foreground; or `make up` / `make down`
+```
 
-# 2. Run the backend (frontend is served from the embedded build)
-export DATABASE_URL='postgresql://openwebui:password@localhost:5432/openwebui'
-go run .            # http://localhost:8080
+| URL                      | What                                       |
+| ------------------------ | ------------------------------------------ |
+| http://localhost:5173    | Dashboard (Vite, proxies `/api` to the API) |
+| http://localhost:8080    | API (rebuilt on `.go` changes)             |
+| `localhost:55432`        | Mock DB, `openwebui` / `password`          |
 
-# Frontend hot-reload against the running backend
-cd web && npm run dev   # http://localhost:5173 (proxies /api -> :8080)
+Ports are overridable with `WEB_PORT`, `API_PORT`, `DB_PORT`. Seeding on first
+start is controlled by `MOCK_SEED` (`0` to start empty), `MOCK_SEED_DAYS`,
+`MOCK_SEED_USERS`, `MOCK_SEED_PER_DAY`.
+
+### Mock data
+
+The mock schema (`dev/db/initdb/`) mirrors the subset of Open WebUI tables the
+tracker reads. Helpers in the `mock` schema insert pretend data:
+
+```sh
+make seed DAYS=30 PER_DAY=200   # append generated history
+make reseed                     # empty, then seed
+make reset                      # empty all tables
+make nuke                       # drop volumes; DB re-inits on next start
+make psql
+```
+
+```sql
+-- One message: model, user, input, output, cost (NULL = provider sent no cost)
+SELECT mock.add_message('gpt-4o', 'u-01', 1200, 300, 0.0123);
+SELECT mock.add_message('llama3.1:8b', p_at => now() - interval '2 days');
+-- Exact usage payload, e.g. provider aliases or malformed values
+SELECT mock.add_message('gpt-4o', p_usage => '{"prompt_tokens": 10, "cost": "oops"}');
+```
+
+`mock.seed()` is deterministic and deliberately includes edge cases: Ollama-style
+rows without cost, alias-only usage, string-typed cost, `NULL` model, and
+user-role messages without usage.
+
+### Checks
+
+```sh
+make check   # go vet + svelte-check
+make image   # production image (also runs both checks)
 ```
 
 ## Docker
 
 ```sh
 cp .env.example .env   # set DATABASE_URL (and AUTH_HEADER)
-docker compose up --build
+docker compose up --build   # against a real Open WebUI database
 ```
 
 Or build/run directly:

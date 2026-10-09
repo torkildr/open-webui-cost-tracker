@@ -1,0 +1,22 @@
+# Live reload for the API inside the dev container (compose.dev.yaml).
+root = "."
+tmp_dir = "/tmp/air"
+
+[build]
+cmd = "go build -o /tmp/air/tracker ."
+entrypoint = ["/tmp/air/tracker"]
+include_ext = ["go"]
+exclude_dir = ["web", "dev", "spec", "bin", ".git"]
+# Bind mounts from a macOS host do not reliably deliver inotify events.
+poll = true
+poll_interval = 500
+delay = 200
+kill_delay = "2s"
+send_interrupt = true
+stop_on_error = true
+
+[log]
+time = false
+
+[misc]
+clean_on_exit = true
