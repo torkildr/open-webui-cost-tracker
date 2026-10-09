@@ -111,5 +111,7 @@ There are no automated tests yet (see open questions in
 - Cost: `usage.cost` in USD; missing cost counts as `0` while tokens still
   count.
 - Backend port: `:8080` (`LISTEN_ADDR`). Health: `GET /api/health`.
-- Main endpoint: `GET /api/usage?from=&to=&groupBy=model|user|chat|day`.
+- Main endpoint: `GET /api/usage?from=&to=&groupBy=model|user|day`.
+- Per-chat data is only exposed as a distribution (`GET /api/chat-distribution`);
+  never add an endpoint or grouping that lists individual chats.
 - Runtime image: `distroless/static-debian13:nonroot`, no shell.

@@ -1,12 +1,22 @@
 <script lang="ts">
 	import Chart from './lib/Chart.svelte';
-	import { fetchUsage, type GroupBy, type GroupRow, type UsageResponse } from './lib/api';
+	import ChatDistribution from './lib/ChatDistribution.svelte';
+	import {
+		fetchChatDistribution,
+		fetchUsage,
+		type ChatDistributionResponse,
+		type GroupBy,
+		type GroupRow,
+		type UsageResponse
+	} from './lib/api';
 	import { formatAxisCost, formatCost, formatInt, formatTokens } from './lib/format';
 	import { otherColor, seriesColors, theme, type ChartTheme } from './lib/theme.svelte';
 
 	type Period = '24h' | '7d' | '30d' | '90d' | 'custom';
 	type Metric = 'cost' | 'tokens';
 	type SortKey = 'label' | 'cost' | 'requests' | 'total_tokens' | 'users' | 'chats';
+	// 'chat' is a distribution view, not a grouping: chats are never listed.
+	type View = GroupBy | 'chat';
 
 	const periods: { id: Period; label: string }[] = [
 		{ id: '24h', label: 'Last 24 hours' },
@@ -16,11 +26,11 @@
 		{ id: 'custom', label: 'Custom range' }
 	];
 
-	const groupOptions: { id: GroupBy; label: string; noun: string }[] = [
+	const groupOptions: { id: View; label: string; noun: string }[] = [
 		{ id: 'model', label: 'By model', noun: 'Model' },
 		{ id: 'user', label: 'By user', noun: 'User' },
-		{ id: 'chat', label: 'By chat', noun: 'Chat' },
-		{ id: 'day', label: 'By day', noun: 'Date' }
+		{ id: 'day', label: 'By day', noun: 'Date' },
+		{ id: 'chat', label: 'Per chat', noun: 'Chat' }
 	];
 
 	// Namespaced: when served from Open WebUI's origin, localStorage is shared.
@@ -36,7 +46,7 @@
 		const today = isoDate(new Date());
 		const defaults = {
 			period: '30d' as Period,
-			groupBy: 'model' as GroupBy,
+			groupBy: 'model' as View,
 			metric: 'cost' as Metric,
 			customStart: isoDate(new Date(Date.now() - 30 * 86400_000)),
 			customEnd: today
@@ -50,7 +60,7 @@
 
 	const saved = restore();
 	let period = $state<Period>(saved.period);
-	let groupBy = $state<GroupBy>(saved.groupBy);
+	let view = $state<View>(groupOptions.some((g) => g.id === saved.groupBy) ? saved.groupBy : 'model');
 	let metric = $state<Metric>(saved.metric);
 	let customStart = $state<string>(saved.customStart);
 	let customEnd = $state<string>(saved.customEnd);
@@ -64,6 +74,7 @@
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let data = $state<UsageResponse | null>(null);
+	let dist = $state<ChatDistributionResponse | null>(null);
 
 	function range(p: Period, start: string, end: string) {
 		if (p === 'custom') {
@@ -82,25 +93,31 @@
 		try {
 			localStorage.setItem(
 				storageKey,
-				JSON.stringify({ period, groupBy, metric, customStart, customEnd })
+				JSON.stringify({ period, groupBy: view, metric, customStart, customEnd })
 			);
 		} catch {
 			/* storage unavailable */
 		}
 	});
 
-	// Reload whenever the query inputs change; metric and sorting are client-side.
+	// Reload whenever the query inputs change. Metric only affects the request
+	// in the chat view; elsewhere it, like sorting, is client-side.
 	let requestId = 0;
 	$effect(() => {
 		if (period === 'custom' && (!customStart || !customEnd || customEnd < customStart)) return;
-		const query = { ...range(period, customStart, customEnd), groupBy, tz: timezone };
+		const base = { ...range(period, customStart, customEnd), tz: timezone };
 		const id = ++requestId;
 		loading = true;
 		error = null;
-		fetchUsage(query)
-			.then((res) => {
-				if (id === requestId) data = res;
-			})
+		const request =
+			view === 'chat'
+				? fetchChatDistribution({ ...base, metric }).then((res) => {
+						if (id === requestId) dist = res;
+					})
+				: fetchUsage({ ...base, groupBy: view }).then((res) => {
+						if (id === requestId) data = res;
+					});
+		request
 			.catch((e) => {
 				if (id === requestId) error = e instanceof Error ? e.message : String(e);
 			})
@@ -111,7 +128,7 @@
 
 	$effect(() => {
 		// Dates read best newest-first; everything else by cost.
-		sortKey = groupBy === 'day' ? 'label' : 'cost';
+		sortKey = view === 'day' ? 'label' : 'cost';
 		sortDir = 'desc';
 		hidden = new Set();
 	});
@@ -135,10 +152,8 @@
 		});
 	});
 
-	const group = $derived(groupOptions.find((g) => g.id === groupBy)!);
-	const showUsers = $derived(groupBy !== 'user');
-	const showChats = $derived(groupBy !== 'chat');
-	const hasSeries = $derived(groupBy !== 'chat');
+	const group = $derived(groupOptions.find((g) => g.id === view)!);
+	const showUsers = $derived(view !== 'user');
 	const hourly = $derived(data?.range.interval === 'hour');
 
 	const dayFormat = new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric' });
@@ -271,7 +286,7 @@
 		};
 	}
 
-	const chartData = $derived(buildSeries(data, metric, groupBy));
+	const chartData = $derived(buildSeries(view === 'chat' ? null : data, metric, view as GroupBy));
 	const timeOption = $derived(
 		buildTimeOption(chartData.times, chartData.series, hidden, metric, theme.current)
 	);
@@ -281,7 +296,8 @@
 		if (!next.delete(name)) next.add(name);
 		hidden = next;
 	}
-	const totalCost = $derived(data?.totals.cost ?? 0);
+	const totals = $derived(view === 'chat' ? dist?.totals : data?.totals);
+	const totalCost = $derived(totals?.cost ?? 0);
 </script>
 
 {#snippet sortHeader(key: SortKey, label: string, right = true)}
@@ -343,7 +359,7 @@
 					<option value={p.id}>{p.label}</option>
 				{/each}
 			</select>
-			<select bind:value={groupBy} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
+			<select bind:value={view} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
 				{#each groupOptions as o (o.id)}
 					<option value={o.id}>{o.label}</option>
 				{/each}
@@ -361,28 +377,37 @@
 		</div>
 	{/if}
 
-	{#if data}
+	{#if totals}
 		<div class="px-0.5 pb-4">
 			<div class="text-3xl font-medium text-gray-900 dark:text-white tabular-nums tracking-tight">
 				{formatCost(totalCost)}
 			</div>
 			<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-				{@render stat(formatInt(data.totals.requests), 'requests')}
+				{@render stat(formatInt(totals.requests), 'requests')}
 				{@render stat(
-					formatTokens(data.totals.total_tokens),
+					formatTokens(totals.total_tokens),
 					'tokens',
-					`${formatInt(data.totals.input_tokens)} input · ${formatInt(data.totals.output_tokens)} output`
+					`${formatInt(totals.input_tokens)} input · ${formatInt(totals.output_tokens)} output`
 				)}
-				{@render stat(formatInt(data.totals.users), 'users')}
-				{@render stat(formatInt(data.totals.chats), 'chats')}
+				{@render stat(formatInt(totals.users), 'users')}
+				{@render stat(formatInt(totals.chats), 'chats')}
 				{@render stat(
-					formatCost(data.totals.requests ? totalCost / data.totals.requests : 0),
+					formatCost(totals.requests ? totalCost / totals.requests : 0),
 					'per request'
 				)}
 			</div>
 		</div>
 
-		{#if hasSeries}
+	{/if}
+
+	{#if view === 'chat'}
+		{#if dist}
+			<ChatDistribution data={dist} {metric} />
+			<div class="text-gray-500 text-xs mt-3 text-right">
+				ⓘ Per-chat totals within the selected range. Individual chats are never listed.
+			</div>
+		{/if}
+	{:else if data}
 			<div class="mb-5">
 				<div class="text-xs font-normal text-gray-600 dark:text-gray-400 mb-2 px-0.5">
 					{hourly ? 'Hourly' : 'Daily'} {metric === 'cost' ? 'cost' : 'tokens'}
@@ -404,11 +429,10 @@
 				{/if}
 				<Chart option={timeOption} height="240px" />
 			</div>
-		{/if}
 
 		<div>
 			<div class="text-xs font-normal text-gray-700 dark:text-gray-300 mb-1 px-0.5">
-				{groupBy === 'day' ? 'Daily breakdown' : `${group.noun} usage`}
+				{view === 'day' ? 'Daily breakdown' : `${group.noun} usage`}
 			</div>
 			<div class="scrollbar-hidden relative whitespace-nowrap overflow-x-auto max-w-full">
 				<table class="w-full text-sm text-left text-gray-500 dark:text-gray-400 table-auto">
@@ -421,7 +445,7 @@
 							{@render sortHeader('requests', 'Requests')}
 							{@render sortHeader('total_tokens', 'Tokens')}
 							{#if showUsers}{@render sortHeader('users', 'Users')}{/if}
-							{#if showChats}{@render sortHeader('chats', 'Chats')}{/if}
+							{@render sortHeader('chats', 'Chats')}
 						</tr>
 					</thead>
 					<tbody>
@@ -446,7 +470,7 @@
 									>{formatTokens(row.total_tokens)}</td
 								>
 								{#if showUsers}<td class="px-3 py-1 text-right tabular-nums">{formatInt(row.users)}</td>{/if}
-								{#if showChats}<td class="px-3 py-1 text-right tabular-nums">{formatInt(row.chats)}</td>{/if}
+								<td class="px-3 py-1 text-right tabular-nums">{formatInt(row.chats)}</td>
 							</tr>
 						{:else}
 							<tr><td colspan="8" class="px-3 py-2 text-center text-xs text-gray-400">No data</td></tr>
@@ -459,7 +483,9 @@
 		<div class="text-gray-500 text-xs mt-3 text-right">
 			ⓘ Cost is the provider-reported <code>usage.cost</code> in USD; responses without it count as $0.
 		</div>
-	{:else if !error}
+	{/if}
+
+	{#if !totals && !error}
 		<div class="my-10 flex justify-center">
 			<svg class="size-5 animate-spin text-gray-400" viewBox="0 0 24 24" fill="none" aria-label="Loading">
 				<circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" class="opacity-25" />

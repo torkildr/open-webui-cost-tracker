@@ -426,6 +426,37 @@ require reimplementing those.
 
 ---
 
+## D18. Chats are only reported as a distribution
+
+**Context.** `groupBy=chat` listed every chat id with its cost and tokens.
+Chat ids are stable handles to individual conversations; a cost dashboard that
+lists them invites tracing specific conversations, which is a privacy concern
+and rarely the question being asked. The useful question is how spend is
+distributed: many cheap chats, or a few expensive ones?
+
+**Decision.** Remove `groupBy=chat`. Add `GET /api/chat-distribution`, which
+aggregates per chat inside Postgres and returns only summary statistics
+(mean, median, p90, p99, max, top 1%/10% share) and a histogram on a 1-2-5 log
+scale, for cost or tokens. The UI's "Per chat" view shows the histogram,
+statistics, and a bucket table.
+
+**Rationale.** Aggregating in SQL keeps chat ids inside the database (and
+matches D5). Log-scale bins suit long-tailed per-chat spend; fixed 1-2-5 edges
+are readable and comparable across ranges. The concentration figures answer
+"is spend driven by a few heavy chats" directly.
+
+**Consequences.**
+
+- Breaking API change: `groupBy=chat` now falls back to `model`.
+- Buckets with very few chats, and `max`, still describe individual chats'
+  totals, without identifying them. A minimum bucket size (suppressing or
+  merging small buckets) could be added if that matters (open question).
+- The per-user view still shows per-user totals by name; that is a separate,
+  deliberate choice.
+- A chat's value is limited to the selected range.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -434,8 +465,8 @@ Tracked as potential future work; none are required for the MVP.
    models whose `usage.cost` is absent? Would extend D2, not replace it.
 2. **BYOK / upstream breakdown.** `usage.is_byok` and `usage.cost_details` are
    stored but unused. A cost-type split (platform vs upstream) could be added.
-3. **Pagination / caps for `groupBy=chat`.** `/api/usage` returns all breakdown
-   rows. Add a `rows_limit` or pagination before chat-level grouping is used at
+3. ~~**Pagination / caps for `groupBy=chat`.**~~ Obsolete: chat grouping was
+   removed in D18. Formerly: add a `rows_limit` or pagination before chat-level grouping is used at
    scale.
 4. ~~**Custom date range UI.**~~ Done in D17.
 5. **Server-side series limit.** `MAX_SERIES` only folds the response; the
@@ -456,3 +487,5 @@ Tracked as potential future work; none are required for the MVP.
     Same-origin hosting could reuse them; needs Open WebUI's base URL and its
     auth cookie.
 11. **i18n.** Open WebUI is localized; the tracker is English only.
+12. **Small-bucket suppression.** The chat distribution could merge or hide
+    buckets below a minimum chat count (k-anonymity style), see D18.

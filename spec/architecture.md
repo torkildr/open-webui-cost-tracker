@@ -51,7 +51,7 @@ Execution order per request, outermost first:
 2. `parseRange` resolves the time range and validates the IANA timezone.
 3. `Store.Breakdown` runs one aggregate query for the breakdown rows.
 4. `Store.Summary` runs one aggregate query for range totals.
-5. `Store.Timeseries` runs one bucketed query (skipped for `groupBy=chat`).
+5. `Store.Timeseries` runs one bucketed query.
 6. `limitSeries` folds all but the top-N highest-cost series into `other`.
 7. The combined payload is encoded as JSON.
 

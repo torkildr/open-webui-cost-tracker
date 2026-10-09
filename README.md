@@ -36,7 +36,8 @@ messages carry a `usage` JSON document. Open WebUI's `normalize_usage()`
 ```
 
 `cost` is in **USD**. The tracker sums `cost` and the token counts, grouped by
-model, user, chat or day. Provider-native aliases (`prompt_tokens` /
+model, user or day, and shows how cost is distributed across chats
+(without listing individual chats). Provider-native aliases (`prompt_tokens` /
 `completion_tokens`) are used as a fallback.
 
 The relevant schema (see `models/chat_messages.py` in the Open WebUI source):
@@ -83,12 +84,13 @@ SSO/auth proxy; do not expose it directly to the internet without one.
 | `GET /api/summary`    | Totals for the range.                                          |
 | `GET /api/usage`      | Breakdown rows + time series + totals.                         |
 | `GET /api/models`     | Distinct model IDs in the range (for filters).                 |
+| `GET /api/chat-distribution` | Histogram + stats of cost/tokens per chat (no chat ids). |
 
 `/api/usage` query parameters:
 
 - `from`, `to` — unix seconds, `RFC3339`, or `YYYY-MM-DD` (date-only `to` is
   extended to end of day). Defaults to the last 30 days.
-- `groupBy` — `model` (default), `user`, `chat`, `day`.
+- `groupBy` — `model` (default), `user`, `day`.
 - `interval` — `day` (default) or `hour`. Auto-switches to `hour` for ranges
   ≤ 72h.
 - `tz` — IANA timezone for buckets.
@@ -129,7 +131,8 @@ tracker reads. Helpers in the `mock` schema insert pretend data:
 
 ```sh
 make seed DAYS=30 PER_DAY=200   # append generated history
-make reseed                     # empty, then seed
+make reseed                     # reapply mock helpers, empty, then seed
+make mock-sql                   # reapply dev/db/initdb/02-mock.sql after editing it
 make reset                      # empty all tables
 make nuke                       # drop volumes; DB re-inits on next start
 make psql

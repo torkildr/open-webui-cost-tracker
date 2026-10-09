@@ -36,7 +36,10 @@ seed: ## Append generated data: make seed DAYS=30 USERS=5 PER_DAY=200
 reset: ## Empty all tables in the mock DB
 	$(PSQL) -c "SELECT mock.reset();"
 
-reseed: reset seed ## Empty the mock DB and seed it again
+mock-sql: ## Reapply dev/db/initdb/02-mock.sql (after editing mock helpers)
+	$(DEV) exec -T db psql -q -v ON_ERROR_STOP=1 -U openwebui -d openwebui < dev/db/initdb/02-mock.sql
+
+reseed: mock-sql reset seed ## Reapply mock helpers, empty the mock DB, seed it again
 
 nuke: ## Remove the dev stack and all its volumes (DB is re-initialized on next start)
 	$(DEV) down -v
@@ -51,4 +54,4 @@ test: ## go test, in a container
 image: ## Build the production image
 	$(ENGINE) build -t $(IMAGE) .
 
-.PHONY: help dev up down logs psql seed reset reseed nuke check test image
+.PHONY: help dev up down logs psql seed reset mock-sql reseed nuke check test image

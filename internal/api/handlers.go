@@ -85,7 +85,8 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"default_timezone": s.cfg.DefaultTimezone,
 		"max_series":       s.cfg.MaxSeries,
-		"group_by":         []string{"model", "user", "chat", "day"},
+		"group_by":         []string{"model", "user", "day"},
+		"chat_metrics":     []string{"cost", "tokens"},
 		"intervals":        []string{"day", "hour"},
 	})
 }
@@ -181,6 +182,55 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		"timeseries":  points,
 		"series_keys": keys,
 	})
+}
+
+// handleChatDistribution reports how usage is spread across chats without
+// exposing individual chats.
+func (s *Server) handleChatDistribution(w http.ResponseWriter, r *http.Request) {
+	rng, err := s.parseRange(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	metric := store.ChatMetricCost
+	if v := r.URL.Query().Get("metric"); v != "" {
+		if metric, err = parseChatMetric(v); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+
+	from, to := rng.From.Unix(), rng.To.Unix()
+	totals, err := s.store.Summary(r.Context(), from, to)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	stats, err := s.store.ChatStats(r.Context(), metric, from, to)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	buckets, err := s.store.ChatBuckets(r.Context(), metric, from, to)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"range":   rangeResponse(rng, "metric", string(metric)),
+		"totals":  totals,
+		"stats":   stats,
+		"buckets": buckets,
+	})
+}
+
+func parseChatMetric(v string) (store.ChatMetric, error) {
+	m, ok := store.ParseChatMetric(v)
+	if !ok {
+		return "", errInvalid("invalid metric")
+	}
+	return m, nil
 }
 
 func rangeResponse(rng rangeInfo, extra ...string) map[string]any {

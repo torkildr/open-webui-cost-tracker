@@ -37,7 +37,8 @@ Static capability discovery for clients.
 {
   "default_timezone": "UTC",
   "max_series": 8,
-  "group_by": ["model", "user", "chat", "day"],
+  "group_by": ["model", "user", "day"],
+  "chat_metrics": ["cost", "tokens"],
   "intervals": ["day", "hour"]
 }
 ```
@@ -83,7 +84,7 @@ payload.
 
 | Extra parameter | Type   | Default   | Notes                                                                  |
 | --------------- | ------ | --------- | ---------------------------------------------------------------------- |
-| `groupBy`       | enum   | `model`   | One of `model`, `user`, `chat`, `day`. Invalid values fall back to `model`. |
+| `groupBy`       | enum   | `model`   | One of `model`, `user`, `day`. Invalid values (including the removed `chat`) fall back to `model`. |
 | `interval`      | enum   | auto      | `day` or `hour`. Invalid values return `400`. Auto = `hour` when the range is ≤ 72h, otherwise `day`. |
 | `limit`         | int    | `MAX_SERIES` | 1–50. Caps distinct time-series keys; the rest are folded into `other`. Invalid values are ignored. |
 
@@ -138,7 +139,56 @@ Semantics:
   `timeseries` (including `other` when folding occurred).
 - `totals` counts distinct `users`/`chats` across the whole range; `rows[].users`
   and `rows[].chats` are distinct counts *within* each group.
-- For `groupBy=chat`, `timeseries` is returned as an empty array.
+
+## `GET /api/chat-distribution`
+
+How usage is spread across chats, without identifying any chat. Chat ids are
+aggregated away in SQL and never returned (see
+[decisions.md](decisions.md#d18-chats-are-only-reported-as-a-distribution)).
+
+| Extra parameter | Type | Default | Notes                                           |
+| --------------- | ---- | ------- | ----------------------------------------------- |
+| `metric`        | enum | `cost`  | `cost` or `tokens`. Invalid values return `400`. |
+
+```json
+{
+  "range": { "...": "as /api/summary", "metric": "cost" },
+  "totals": { "...": "same shape as /api/summary totals" },
+  "stats": {
+    "count": 1164,
+    "mean": 0.0469,
+    "median": 0.0202,
+    "p90": 0.115,
+    "p99": 0.381,
+    "max": 0.912,
+    "top_1pct_share": 0.11,
+    "top_10pct_share": 0.47
+  },
+  "buckets": [
+    { "min": 0, "max": 0, "chats": 68, "requests": 116, "cost": 0,
+      "input_tokens": 0, "output_tokens": 0, "total_tokens": 0 },
+    { "min": 0.02, "max": 0.05, "chats": 225, "requests": 464, "cost": 7.26,
+      "input_tokens": 2481330, "output_tokens": 281904, "total_tokens": 2763234 },
+    { "min": 1000, "max": null, "...": "..." }
+  ]
+}
+```
+
+Semantics:
+
+- A chat's value is the sum of its qualifying assistant messages **within the
+  range**; chats spanning the boundary count partially.
+- `stats` are over that per-chat value in `metric` units (USD or tokens).
+  `top_Npct_share` is the share of the metric total held by the top N% of
+  chats (rounded up to at least one chat).
+- `buckets` hold chats with `min <= value < max`, on a 1-2-5 log scale
+  (`cost`: $0.0001 … $1000; `tokens`: 10 … 10M). `max: null` is the open-ended
+  last bucket; `min == max == 0` holds chats with no cost/tokens and comes
+  first when present. A bucket with `min: 0, max: <first edge>` holds values
+  below the first edge.
+- Every bucket carries both cost and token sums regardless of `metric`.
+- Interior empty buckets are included (so histograms have no gaps); leading
+  and trailing empty ones are not.
 
 ### Time-series folding
 

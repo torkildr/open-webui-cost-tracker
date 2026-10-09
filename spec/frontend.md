@@ -68,21 +68,28 @@ web/
         ├── api.ts          # typed fetch client
         ├── format.ts       # currency/token formatting
         ├── theme.svelte.ts # reactive theme + chart colors
-        └── Chart.svelte    # ECharts wrapper
+        ├── Chart.svelte    # ECharts wrapper
+        └── ChatDistribution.svelte # "Per chat" view
 ```
 
 Page structure, top to bottom:
 
 1. Header: "Cost" title; controls for period (`Last 24 hours` … `Last 90
-   days`, `Custom range` with two date inputs), grouping, and metric; a small
-   spinner while loading.
+   days`, `Custom range` with two date inputs), view (`By model`, `By user`,
+   `By day`, `Per chat`), and metric; a small spinner while loading.
 2. Total cost, then the inline stats row: requests, tokens (input/output in
    the tooltip), users, chats, cost per request.
-3. Time-series chart with a clickable HTML legend (hidden for `groupBy=chat`,
-   which has no time series).
-4. Breakdown table: `#`, name, cost, cost share `%`, requests, tokens, users
-   (not for `user`), chats (not for `chat`).
-5. Footnote explaining that cost is provider-reported `usage.cost`.
+3. Grouped views: time-series chart with a clickable HTML legend, then the
+   breakdown table (`#`, name, cost, cost share `%`, requests, tokens, users
+   (not for `user`), chats), then a footnote explaining that cost is
+   provider-reported `usage.cost`.
+4. `Per chat` view (`lib/ChatDistribution.svelte`, data from
+   `/api/chat-distribution`): per-chat stats (median, mean, p90, p99, max),
+   a concentration sentence ("the top 10% of chats account for N% of cost"),
+   a histogram (bars: chats per bucket, `No cost` bucket in gray; line: share
+   of the metric per bucket on a secondary axis), and a bucket table. The
+   metric selector chooses what is distributed (cost or tokens) and, in this
+   view only, triggers a reload. Individual chats are never shown.
 
 ## State model (`App.svelte`)
 
@@ -92,7 +99,7 @@ Svelte 5 runes throughout.
 | -------------------------- | -------------------------------------------------------------- |
 | `period`                   | `24h \| 7d \| 30d \| 90d \| custom`.                           |
 | `customStart`, `customEnd` | `YYYY-MM-DD` local dates for `custom`, inclusive.              |
-| `groupBy`                  | Dimension sent to `/api/usage`.                                |
+| `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). Persisted as `groupBy`. |
 | `metric`                   | `cost \| tokens` for the chart; client-side only.              |
 | `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
 | `hidden`                   | Series names hidden via the legend; reset when `groupBy` changes. |
@@ -115,7 +122,7 @@ Behavior:
 
 A thin ECharts wrapper:
 
-- `echarts/core` with explicit registration (`LineChart`, `GridComponent`,
+- `echarts/core` with explicit registration (`BarChart`, `LineChart`, `GridComponent`,
   `TooltipComponent`, `DataZoomComponent`, `CanvasRenderer`).
 - Resizes via `ResizeObserver` on its container; disposes on destroy.
 - Re-applies the option via `$effect` (`setOption(option, true)`).

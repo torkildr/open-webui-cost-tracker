@@ -1,7 +1,8 @@
 -- Helpers for inserting pretend usage into the mock database.
 --
 -- Everything lives in the `mock` schema so it never collides with Open WebUI
--- tables. Examples (psql):
+-- tables. The file is idempotent: `make mock-sql` (and `make reseed`) reapply
+-- it to a running database after edits. Examples (psql):
 --
 --   SELECT mock.add_message('gpt-4o', 'u-01', 1200, 300, 0.0123);
 --   SELECT mock.add_message('llama3.1:8b', p_at => now() - interval '2 days');
@@ -9,12 +10,12 @@
 --   SELECT mock.seed(p_days => 30, p_per_day => 200);
 --   SELECT mock.reset();
 
-CREATE SCHEMA mock;
+CREATE SCHEMA IF NOT EXISTS mock;
 
 -- Model catalog used by mock.seed(). Prices are USD per 1M tokens; NULL means
 -- the provider reports no cost (e.g. local Ollama models). `weight` skews how
 -- often a model is picked.
-CREATE TABLE mock.model (
+CREATE TABLE IF NOT EXISTS mock.model (
 	id        text PRIMARY KEY,
 	price_in  numeric,
 	price_out numeric,
@@ -29,9 +30,12 @@ INSERT INTO mock.model (id, price_in, price_out, ollama, weight) VALUES
 	('claude-haiku-4',     0.80,  4.00, false, 10),
 	('gemini-2.5-pro',     1.25, 10.00, false,  8),
 	('llama3.1:8b',        NULL,  NULL, true,   5),
-	('qwen2.5-coder:14b',  NULL,  NULL, true,   2);
+	('qwen2.5-coder:14b',  NULL,  NULL, true,   2)
+ON CONFLICT (id) DO UPDATE SET
+	price_in = EXCLUDED.price_in, price_out = EXCLUDED.price_out,
+	ollama = EXCLUDED.ollama, weight = EXCLUDED.weight;
 
-CREATE FUNCTION mock.add_user(p_id text, p_name text DEFAULT NULL, p_email text DEFAULT NULL)
+CREATE OR REPLACE FUNCTION mock.add_user(p_id text, p_name text DEFAULT NULL, p_email text DEFAULT NULL)
 RETURNS text LANGUAGE sql AS $$
 	INSERT INTO "user" (id, name, email, created_at, updated_at)
 	VALUES (
@@ -48,7 +52,7 @@ $$;
 -- Insert one assistant message (plus the user prompt that precedes it, as Open
 -- WebUI would). Creates the user and chat on demand. Pass p_usage to store an
 -- exact payload, e.g. to exercise provider aliases or malformed values.
-CREATE FUNCTION mock.add_message(
+CREATE OR REPLACE FUNCTION mock.add_message(
 	p_model  text,
 	p_user   text        DEFAULT 'u-01',
 	p_input  bigint      DEFAULT 1000,
@@ -88,7 +92,7 @@ END;
 $$;
 
 -- Remove all mock and Open WebUI rows.
-CREATE FUNCTION mock.reset() RETURNS void LANGUAGE sql AS $$
+CREATE OR REPLACE FUNCTION mock.reset() RETURNS void LANGUAGE sql AS $$
 	TRUNCATE chat_message, chat, "user";
 $$;
 
@@ -103,7 +107,8 @@ $$;
 --   * non-numeric cost values (must count as 0)
 --   * NULL model_id
 --   * user-role messages without usage (must be ignored)
-CREATE FUNCTION mock.seed(
+--   * long-tailed chat lengths, and zero-cost chats on local models
+CREATE OR REPLACE FUNCTION mock.seed(
 	p_days    int   DEFAULT 90,
 	p_users   int   DEFAULT 12,
 	p_per_day int   DEFAULT 120,
@@ -154,7 +159,8 @@ BEGIN
 		FOR j IN 1..n LOOP
 			-- Skew towards the first users and towards office hours.
 			uid  := format('u-%s', lpad((1 + floor(p_users * random() ^ 2))::int::text, 2, '0'));
-			chat := format('c-%s-%s', uid, floor(random() * (3 + p_days / 7))::int);
+			-- Chats live within a day; a few long ones and many short ones.
+			chat := format('c-%s-%s-%s', uid, d, floor(random() ^ 3 * 6)::int);
 			v_at := day_start + make_interval(
 				hours => CASE WHEN random() < 0.8 THEN 8 + floor(random() * 10) ELSE floor(random() * 24) END::int,
 				secs  => floor(random() * 3600));
@@ -162,7 +168,10 @@ BEGIN
 				v_at := now() - make_interval(secs => floor(random() * 3600));
 			END IF;
 
-			pick := 1 + floor(random() * total_weight)::int;
+			-- Chats mostly stay on one model, picked (weighted) from the chat id.
+			pick := 1 + CASE WHEN random() < 0.85
+				THEN abs(hashtext(chat)) % total_weight
+				ELSE floor(random() * total_weight)::int END;
 			SELECT mm.* INTO m FROM mock.model mm
 			WHERE mm.id = models[(SELECT min(k) FROM generate_subscripts(cum, 1) k WHERE cum[k] >= pick)];
 

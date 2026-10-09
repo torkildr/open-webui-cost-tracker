@@ -38,6 +38,7 @@ export interface RangeInfo {
 	timezone: string;
 	interval?: string;
 	groupBy?: string;
+	metric?: string;
 }
 
 export interface UsageResponse {
@@ -48,29 +49,61 @@ export interface UsageResponse {
 	series_keys: string[];
 }
 
-export type GroupBy = 'model' | 'user' | 'chat' | 'day';
+export type GroupBy = 'model' | 'user' | 'day';
+export type ChatMetric = 'cost' | 'tokens';
 
-export interface UsageQuery {
+export interface ChatStats {
+	count: number;
+	mean: number;
+	median: number;
+	p90: number;
+	p99: number;
+	max: number;
+	top_1pct_share: number;
+	top_10pct_share: number;
+}
+
+/** Chats with min <= value < max; max null = open-ended, min == max == 0 = zero bucket. */
+export interface ChatBucket {
+	min: number;
+	max: number | null;
+	chats: number;
+	requests: number;
+	cost: number;
+	input_tokens: number;
+	output_tokens: number;
+	total_tokens: number;
+}
+
+export interface ChatDistributionResponse {
+	range: RangeInfo;
+	totals: Totals;
+	stats: ChatStats;
+	buckets: ChatBucket[];
+}
+
+interface RangeQuery {
 	from: string;
 	to: string;
-	groupBy: GroupBy;
 	tz?: string;
+}
+
+export interface UsageQuery extends RangeQuery {
+	groupBy: GroupBy;
 	interval?: string;
 	limit?: number;
 }
 
-export async function fetchUsage(query: UsageQuery): Promise<UsageResponse> {
-	const params = new URLSearchParams({
-		from: query.from,
-		to: query.to,
-		groupBy: query.groupBy
-	});
-	if (query.tz) params.set('tz', query.tz);
-	if (query.interval) params.set('interval', query.interval);
-	if (query.limit) params.set('limit', String(query.limit));
+export interface ChatDistributionQuery extends RangeQuery {
+	metric: ChatMetric;
+}
+
+async function getJSON<T>(path: string, params: Record<string, string | number | undefined>): Promise<T> {
+	const search = new URLSearchParams();
+	for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') search.set(k, String(v));
 
 	// Relative so it resolves against <base href> when mounted under BASE_PATH.
-	const res = await fetch(`api/usage?${params.toString()}`, {
+	const res = await fetch(`${path}?${search.toString()}`, {
 		headers: { Accept: 'application/json' }
 	});
 	if (!res.ok) {
@@ -83,5 +116,13 @@ export async function fetchUsage(query: UsageQuery): Promise<UsageResponse> {
 		}
 		throw new Error(message || `request failed (${res.status})`);
 	}
-	return (await res.json()) as UsageResponse;
+	return (await res.json()) as T;
+}
+
+export function fetchUsage(q: UsageQuery): Promise<UsageResponse> {
+	return getJSON('api/usage', { ...q });
+}
+
+export function fetchChatDistribution(q: ChatDistributionQuery): Promise<ChatDistributionResponse> {
+	return getJSON('api/chat-distribution', { ...q });
 }

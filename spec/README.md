@@ -30,7 +30,9 @@ the Go binary.
 In scope:
 
 - Aggregating assistant-message token usage and cost from Open WebUI Postgres.
-- Grouping by model, user, chat, or day, with a time series suitable for charts.
+- Grouping by model, user, or day, with a time series suitable for charts.
+- The distribution of cost and tokens across chats, without exposing
+  individual chats.
 - Range filtering with timezone-aware day/hour buckets.
 - A single-page dashboard with filters, charts, and a breakdown table.
 

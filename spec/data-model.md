@@ -123,8 +123,10 @@ to_char(date_trunc('hour', to_timestamp(created_at) AT TIME ZONE $tz), ...) -- h
 `created_at` is epoch seconds (UTC); `AT TIME ZONE` shifts it into the
 requested display timezone *before* bucketing.
 
-Time series are produced only for `model`, `user`, and `day`. `chat` has no
-meaningful time series and returns `timeseries: []`.
+Per-chat aggregation (`internal/store/chats.go`) extends the shared CTE with
+one row per `chat_id` and immediately reduces it to statistics
+(`percentile_cont`, window ranks for top-N% shares) and a histogram
+(`width_bucket` over fixed 1-2-5 edges). Chat ids never leave the query.
 
 ## Mock database (development)
 
@@ -142,6 +144,11 @@ real Open WebUI database):
 | `mock.seed(days, users, per_day, seed)` | Append a deterministic history ending now, with weekday/office-hour shape. |
 | `mock.reset()` | Truncate all three tables. |
 
+Seeded chats live within a day, have long-tailed lengths, and mostly stick to
+one model (picked from a hash of the chat id), which yields realistic per-chat
+distributions including zero-cost chats on local models. `02-mock.sql` is
+idempotent; `make mock-sql` reapplies it to a running database.
+
 `mock.seed()` covers the edge cases the extraction SQL must handle: canonical
 usage with cost, Ollama rows (canonical + native aliases, no cost), alias-only
 rows, string-typed `cost`, `NULL` `model_id`, and user-role rows without usage.
@@ -154,9 +161,9 @@ Prices live in `mock.model` (USD per 1M tokens) and are illustrative only.
 
 - The table can hold millions of rows; all filtering/aggregation is pushed to
   Postgres and uses the existing indexes where possible.
-- `/api/usage` returns **all** breakdown rows, un-paginated. This is fine for
-  `model`/`user`/`day` cardinality but `groupBy=chat` can return many rows.
-  A row limit for `chat` is a known follow-up (see
-  [decisions.md](decisions.md#open-questions)).
+- `/api/usage` returns **all** breakdown rows, un-paginated, which is fine
+  for `model`/`user`/`day` cardinality.
+- `/api/chat-distribution` returns at most ~30 buckets regardless of chat
+  count; the per-chat rows exist only inside Postgres.
 - Time-series cardinality is bounded by `MAX_SERIES` (top-N by cost plus an
   `other` bucket).

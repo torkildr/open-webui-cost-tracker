@@ -45,13 +45,12 @@ type GroupBy string
 const (
 	ByModel GroupBy = "model"
 	ByUser  GroupBy = "user"
-	ByChat  GroupBy = "chat"
 	ByDay   GroupBy = "day"
 )
 
 func ParseGroupBy(v string) (GroupBy, bool) {
 	switch GroupBy(v) {
-	case ByModel, ByUser, ByChat, ByDay:
+	case ByModel, ByUser, ByDay:
 		return GroupBy(v), true
 	default:
 		return "", false
@@ -180,9 +179,6 @@ func (s *Store) Breakdown(ctx context.Context, groupBy GroupBy, from, to int64, 
 		keyExpr = `COALESCE(u.user_id, 'unknown')`
 		labelExpr = `COALESCE(NULLIF(usr.name, ''), usr.email, u.user_id, 'unknown')`
 		join = `LEFT JOIN "user" usr ON usr.id = u.user_id`
-	case ByChat:
-		keyExpr = `COALESCE(chat_id, 'unknown')`
-		labelExpr = keyExpr
 	case ByDay:
 		keyExpr = `to_char(to_timestamp(created_at) AT TIME ZONE $3, 'YYYY-MM-DD')`
 		labelExpr = keyExpr
@@ -225,14 +221,9 @@ ORDER BY 3 DESC, 1 ASC`, keyExpr, labelExpr, qualifyTotal(totalExpr), join)
 	return out, rows.Err()
 }
 
-// Timeseries returns cost/token buckets over time for the given grouping.
-// It is only meaningful for ByModel and ByUser (and ByDay, where key==time).
+// Timeseries returns cost/token buckets over time for the given grouping
+// (for ByDay, key == time).
 func (s *Store) Timeseries(ctx context.Context, groupBy GroupBy, interval Interval, from, to int64, tz string) ([]SeriesPoint, error) {
-	if groupBy != ByModel && groupBy != ByUser && groupBy != ByDay {
-		// Non-nil so the API encodes `[]`, not `null` (see spec/api.md).
-		return []SeriesPoint{}, nil
-	}
-
 	keyExpr := `COALESCE(model_id, 'unknown')`
 	if groupBy == ByUser {
 		keyExpr = `COALESCE(user_id, 'unknown')`
