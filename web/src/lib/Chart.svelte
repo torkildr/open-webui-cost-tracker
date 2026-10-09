@@ -31,7 +31,13 @@
 
 	$effect(() => {
 		if (chart && option) {
-			chart.setOption(option, true);
+			// An exception here would abort Svelte's whole update batch (including
+			// URL sync), so contain it to this chart.
+			try {
+				chart.setOption(option, true);
+			} catch (e) {
+				console.error('chart render failed', e);
+			}
 		}
 	});
 </script>

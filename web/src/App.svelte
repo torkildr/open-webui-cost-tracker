@@ -192,10 +192,15 @@
 		}
 	}
 
+	// The last response may still belong to the previous view while the next
+	// request is in flight; never render it against the new view.
+	const usage = $derived(view !== 'chat' && data?.range.groupBy === view ? data : null);
+	const chats = $derived(view === 'chat' && dist?.range.metric === metric ? dist : null);
+
 	const rows = $derived.by(() => {
-		if (!data) return [];
+		if (!usage) return [];
 		const dir = sortDir === 'asc' ? 1 : -1;
-		return [...data.rows].sort((a: GroupRow, b: GroupRow) => {
+		return [...usage.rows].sort((a: GroupRow, b: GroupRow) => {
 			const av = a[sortKey];
 			const bv = b[sortKey];
 			const cmp = typeof av === 'string' ? av.localeCompare(bv as string) : av - (bv as number);
@@ -205,7 +210,7 @@
 
 	const group = $derived(groupOptions.find((g) => g.id === view)!);
 	const showUsers = $derived(view !== 'user');
-	const hourly = $derived(data?.range.interval === 'hour');
+	const hourly = $derived(usage?.range.interval === 'hour');
 
 	const dayFormat = new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric' });
 	const hourFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
@@ -217,11 +222,13 @@
 	});
 
 	// Buckets are calendar labels in `timezone`; parse them as local wall time.
-	const bucketDate = (t: string) => new Date(t.length === 10 ? `${t}T00:00:00` : `${t}:00`);
-	const axisLabel = (t: string) =>
-		(t.length === 10 ? dayFormat : hourFormat).format(bucketDate(t));
-	const tooltipLabel = (t: string) =>
-		(t.length === 10 ? longFormat : longHourFormat).format(bucketDate(t));
+	// Falls back to the raw label rather than throwing on anything unexpected.
+	function formatBucket(t: string, day: Intl.DateTimeFormat, hour: Intl.DateTimeFormat) {
+		const d = new Date(t.length === 10 ? `${t}T00:00:00` : `${t}:00`);
+		return Number.isNaN(d.getTime()) ? t : (t.length === 10 ? day : hour).format(d);
+	}
+	const axisLabel = (t: string) => formatBucket(t, dayFormat, hourFormat);
+	const tooltipLabel = (t: string) => formatBucket(t, longFormat, longHourFormat);
 
 	function escapeHtml(s: string) {
 		return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -337,7 +344,7 @@
 		};
 	}
 
-	const chartData = $derived(buildSeries(view === 'chat' ? null : data, metric, view as GroupBy));
+	const chartData = $derived(buildSeries(usage, metric, view as GroupBy));
 	const timeOption = $derived(
 		buildTimeOption(chartData.times, chartData.series, hidden, metric, theme.current)
 	);
@@ -347,7 +354,7 @@
 		if (!next.delete(name)) next.add(name);
 		hidden = next;
 	}
-	const totals = $derived(view === 'chat' ? dist?.totals : data?.totals);
+	const totals = $derived(view === 'chat' ? chats?.totals : usage?.totals);
 	const totalCost = $derived(totals?.cost ?? 0);
 </script>
 
@@ -452,13 +459,13 @@
 	{/if}
 
 	{#if view === 'chat'}
-		{#if dist}
-			<ChatDistribution data={dist} {metric} />
+		{#if chats}
+			<ChatDistribution data={chats} {metric} />
 			<div class="text-gray-500 text-xs mt-3 text-right">
 				ⓘ Per-chat totals within the selected range. Individual chats are never listed.
 			</div>
 		{/if}
-	{:else if data}
+	{:else if usage}
 			<div class="mb-5">
 				<div class="text-xs font-normal text-gray-600 dark:text-gray-400 mb-2 px-0.5">
 					{hourly ? 'Hourly' : 'Daily'} {metric === 'cost' ? 'cost' : 'tokens'}

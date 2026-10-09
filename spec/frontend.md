@@ -111,6 +111,13 @@ Behavior:
 - One `$effect` reloads whenever `period`, the custom dates, `view` (or
   `metric` in the `chat` view) change. Responses from superseded requests are
   discarded.
+- Until the new response arrives, the previous one is **not rendered** if it
+  belongs to a different view (`range.groupBy`) or chat metric
+  (`range.metric`); the spinner shows instead. Rendering, say, model rows as
+  `day` buckets would feed non-dates to the axis formatter.
+- `Chart.svelte` contains exceptions from `setOption`, and bucket-label
+  formatting falls back to the raw label, because an exception inside a Svelte
+  effect aborts the whole update batch (including URL sync).
 - Ranges are computed in the browser: presets are rolling windows ending now;
   custom ranges span local midnight to 23:59:59 of the end date. Both are sent
   as RFC 3339 instants.
