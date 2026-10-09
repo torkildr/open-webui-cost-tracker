@@ -110,4 +110,4 @@ There are no automated tests yet (see open questions in
   count.
 - Backend port: `:8080` (`LISTEN_ADDR`). Health: `GET /api/health`.
 - Main endpoint: `GET /api/usage?from=&to=&groupBy=model|user|chat|day`.
-- Runtime image: `distroless/static-debian12:nonroot`, no shell.
+- Runtime image: `distroless/static-debian13:nonroot`, no shell.

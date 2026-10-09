@@ -97,8 +97,8 @@ chain small.
 
 - Handlers and middleware are hand-written (logging, recovery, timeout,
   header auth) — about 200 lines total.
-- Go 1.25+ required (language version in `go.mod`, raised by pgx 5.11); the
-  build toolchain is newer, see D13 and D14.
+- Go 1.26+ required (language version in `go.mod`, see D14 and D15); the
+  build toolchain is newer, see D13.
 - JSON encoding uses `encoding/json` with struct tags; response shapes are
   duplicated between Go structs and TypeScript types. Keep them in sync when
   the API changes (see [api.md](api.md)).
@@ -137,7 +137,7 @@ interactions).
 
 **Decision.** Svelte 5 + Vite + `echarts/core` (tree-shaken module imports),
 built to static assets and embedded with `//go:embed`. Runtime image is
-`distroless/static-debian12:nonroot`.
+`distroless/static-debian12:nonroot` (now `debian13`, see D15).
 
 **Rationale.** One deployable artifact, no CORS or static-hosting story, and a
 very small image. ECharts gives zoom, tooltips, stacked areas, legends, and
@@ -334,6 +334,36 @@ changes were needed.
 - Vite 8 bundles with Rolldown; config keys under `build.rollupOptions` are
   now `build.rolldownOptions` if chunking is ever customized.
 - The frontend bundle grew ~15 KB gzipped with ECharts 6.
+
+---
+
+## D15. Second refresh: TypeScript 6, Postgres 18, Debian 13, cross-builds
+
+**Context.** An audit after D14 found TypeScript one supported major behind
+(`svelte-check` supports 6, not 7), the mock DB on Postgres 17, the runtime
+on Debian 12 distroless, and stale `golang.org/x/*` indirect deps. The
+Dockerfile also built non-native targets under emulation and rebuilt Go on
+any repository change.
+
+**Decision.**
+
+- TypeScript 6; `web/src/vite-env.d.ts` references `vite/client` so side-effect
+  CSS imports type-check (TS 6 checks them by default).
+- Mock DB on `postgres:18-alpine`. The data volume mounts at
+  `/var/lib/postgresql`, as the 18+ image requires.
+- Runtime on `distroless/static-debian13:nonroot`.
+- `golang.org/x/sync` and `golang.org/x/text` at latest, which raises the
+  `go.mod` directive to 1.26 (still a supported release).
+- Dockerfile: build stages on `$BUILDPLATFORM` with Go cross-compilation,
+  targeted `COPY`, and cache mounts.
+
+**Consequences.**
+
+- Existing dev DB volumes from Postgres 17 are incompatible; `make nuke` once.
+- Node stays on 24 until 26 enters LTS (2026-10-28); 24 enters maintenance
+  on 2026-10-20.
+- Base images use floating minor tags (`node:24-alpine`, `golang:1.27-alpine`);
+  pinning digests would need automated updates (e.g. Renovate).
 
 ---
 

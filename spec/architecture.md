@@ -77,7 +77,7 @@ The `Dockerfile` is a three-stage build:
 ```
 node:24-alpine      ──▶ npm ci && npm run check && npm run build → /app/dist
 golang:1.27-alpine  ──▶ go mod download && go vet && go build    → /out/tracker
-distroless/static   ──▶ COPY tracker, ENTRYPOINT       → runtime image (~20 MB)
+distroless/static   ──▶ COPY tracker, ENTRYPOINT                  → runtime image (~15 MB)
 ```
 
 Key details:
@@ -89,6 +89,12 @@ Key details:
 - The backend stage builds with `GOFLAGS=-mod=readonly` against the committed
   `go.sum`; dependencies are downloaded in a separate cached layer. A stale
   `go.sum` fails the build instead of being silently rewritten.
+- The node and golang stages run on `$BUILDPLATFORM`; only `go build` is
+  cross-compiled via `TARGETOS`/`TARGETARCH`. Building `--platform linux/amd64`
+  on an arm64 host therefore needs no emulation.
+- Only `main.go`, `internal/`, and the built `web/dist` enter the Go stage, so
+  doc or config edits do not invalidate the Go build layers. npm, Go module,
+  and Go build caches use `RUN --mount=type=cache`.
 - `svelte-check` and `go vet` run as part of the image build, so a passing
   build is the verification gate.
 - `CGO_ENABLED=0` plus pure-Go `pgx` yields a static binary.
@@ -115,13 +121,13 @@ against an existing Open WebUI database.
 needs to be installed on the host besides Docker or Podman.
 
 ```
-Browser :5173 ──▶ web (node:24, Vite HMR) ──/api──▶ api (golang:1.27 + air) ──▶ db (postgres:17, mock schema)
+Browser :5173 ──▶ web (node:24, Vite HMR) ──/api──▶ api (golang:1.27 + air) ──▶ db (postgres:18, mock schema)
                                                      :8080                         :55432
 ```
 
 | Service | Image / source        | Notes                                                                 |
 | ------- | --------------------- | --------------------------------------------------------------------- |
-| `db`    | `postgres:17-alpine`  | Init scripts in `dev/db/initdb/`: schema, `mock.*` helpers, seed.     |
+| `db`    | `postgres:18-alpine`  | Init scripts in `dev/db/initdb/`: schema, `mock.*` helpers, seed.     |
 | `api`   | `dev/api.Dockerfile`  | Repo bind-mounted at `/src`; `air` (`dev/air.toml`) rebuilds on `.go` changes. |
 | `web`   | `node:24-alpine`      | `web/` bind-mounted; `node_modules` in a named volume; `API_PROXY_TARGET=http://api:8080`. |
 

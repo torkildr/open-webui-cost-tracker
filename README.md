@@ -9,7 +9,8 @@ interactive charts.
   aggregation done in SQL.
 - **Frontend:** Svelte 5 + Vite + [Apache ECharts](https://echarts.apache.org),
   built to static files and embedded into the Go binary.
-- **Image:** multi-stage build, runtime on `distroless/static` (~20 MB).
+- **Image:** multi-stage build, runtime on `distroless/static` (~15 MB). Builds
+  natively for any target platform, e.g. `--platform linux/amd64` on arm64.
 
 > **Design docs:** see [`spec/`](spec/README.md) for architecture, the data
 > model, the API contract, configuration, and the decision log. Keep them in
