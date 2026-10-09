@@ -3,7 +3,9 @@ package config
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -12,6 +14,10 @@ import (
 type Config struct {
 	DatabaseURL string
 	ListenAddr  string
+
+	// BasePath is the URL prefix the service is mounted under, e.g. "/cost".
+	// Normalized to a leading slash and no trailing slash; empty means root.
+	BasePath string
 
 	// AuthHeader is the name of the header injected by the upstream auth
 	// proxy (e.g. "X-Forwarded-User" or "X-Auth-Request-Email"). When empty,
@@ -33,6 +39,7 @@ func Load() (Config, error) {
 	cfg := Config{
 		DatabaseURL:        os.Getenv("DATABASE_URL"),
 		ListenAddr:         getenv("LISTEN_ADDR", ":8080"),
+		BasePath:           os.Getenv("BASE_PATH"),
 		AuthHeader:         os.Getenv("AUTH_HEADER"),
 		AuthHeaderRequired: getbool("AUTH_HEADER_REQUIRED", os.Getenv("AUTH_HEADER") != ""),
 		DefaultTimezone:    getenv("DEFAULT_TIMEZONE", "UTC"),
@@ -43,11 +50,33 @@ func Load() (Config, error) {
 	if cfg.DatabaseURL == "" {
 		return cfg, fmt.Errorf("DATABASE_URL is required")
 	}
+	basePath, err := normalizeBasePath(cfg.BasePath)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.BasePath = basePath
 	if cfg.MaxSeries < 1 {
 		cfg.MaxSeries = 1
 	}
 
 	return cfg, nil
+}
+
+// basePathSegment restricts BASE_PATH to unreserved URL characters, so the
+// value is safe to embed in HTML and needs no escaping in routes.
+var basePathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
+
+func normalizeBasePath(v string) (string, error) {
+	v = strings.Trim(strings.TrimSpace(v), "/")
+	if v == "" {
+		return "", nil
+	}
+	for _, seg := range strings.Split(v, "/") {
+		if !basePathSegment.MatchString(seg) || seg == "." || seg == ".." {
+			return "", fmt.Errorf("invalid BASE_PATH %q: segments may only contain A-Z a-z 0-9 . _ ~ -", v)
+		}
+	}
+	return "/" + v, nil
 }
 
 func getenv(key, fallback string) string {

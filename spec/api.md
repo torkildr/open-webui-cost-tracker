@@ -1,7 +1,10 @@
 # HTTP API
 
-Base path: `/api`. All responses are `application/json; charset=utf-8`.
-All endpoints are `GET` and read-only.
+Base path: `{BASE_PATH}/api` (`/api` by default; see
+[configuration.md](configuration.md#base_path)). Paths below omit the
+prefix. All responses are `application/json; charset=utf-8`. All endpoints
+are `GET` and read-only. Unknown `GET /api/*` paths return
+`404 {"error":"not found"}`.
 
 ## Common query parameters
 
@@ -162,6 +165,14 @@ Error bodies are always `{"error": "<message>"}`.
 
 ## Static frontend
 
-Anything not under `/api/` is served from the embedded SPA. Unknown paths fall
-back to `index.html` so client-side refreshes work. There is currently no
-client-side routing.
+Anything under the base path but not under `api/` is served from the embedded
+SPA:
+
+- Existing files are served as-is; `assets/*` (content-hashed by Vite) get
+  `Cache-Control: public, max-age=31536000, immutable`.
+- Everything else, including directories, returns `index.html` with
+  `<base href="{BASE_PATH}/">` injected and `Cache-Control: no-cache`, so
+  refreshes on any path work. There is no client-side routing.
+- If the binary was built without a frontend, these paths return `404`.
+
+The dashboard sends `tz` set to the browser's timezone.

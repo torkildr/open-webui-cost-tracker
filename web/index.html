@@ -4,9 +4,40 @@
 		<meta charset="UTF-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 		<meta name="color-scheme" content="dark light" />
-		<title>Open WebUI Cost Tracker</title>
+		<meta name="theme-color" content="#171717" />
+		<title>Cost · Open WebUI</title>
+		<script>
+			// Follow Open WebUI's theme. When served from the same origin (see
+			// BASE_PATH) localStorage.theme is shared with Open WebUI; otherwise
+			// it is unset and the system preference applies. Runs before first
+			// paint to avoid a flash of the wrong theme.
+			(() => {
+				const root = document.documentElement;
+				const media = window.matchMedia('(prefers-color-scheme: dark)');
+				const oled = { '800': '#101010', '850': '#050505', '900': '#000000', '950': '#000000' };
+				const apply = () => {
+					let theme = 'system';
+					try {
+						theme = localStorage.getItem('theme') || 'system';
+					} catch {}
+					const dark = theme === 'system' ? media.matches : theme !== 'light' && theme !== 'her';
+					root.classList.toggle('dark', dark);
+					root.classList.toggle('light', !dark);
+					for (const [k, v] of Object.entries(oled)) {
+						if (theme === 'oled-dark') root.style.setProperty(`--color-gray-${k}`, v);
+						else root.style.removeProperty(`--color-gray-${k}`);
+					}
+					document
+						.querySelector('meta[name="theme-color"]')
+						?.setAttribute('content', theme === 'oled-dark' ? '#000000' : dark ? '#171717' : '#ffffff');
+				};
+				apply();
+				media.addEventListener('change', apply);
+				window.addEventListener('storage', (e) => e.key === 'theme' && apply());
+			})();
+		</script>
 	</head>
-	<body>
+	<body class="bg-white text-gray-700 dark:bg-gray-900 dark:text-gray-100 antialiased">
 		<div id="app"></div>
 		<script type="module" src="/src/main.ts"></script>
 	</body>

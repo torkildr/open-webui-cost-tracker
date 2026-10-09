@@ -27,7 +27,7 @@ read-only query.
 Middleware is composed in `internal/api/server.go` as:
 
 ```
-recoverPanic( logRequests( withTimeout( authHeader( mux ) ) ) )
+recoverPanic( logRequests( withTimeout( authHeader( base( mux ) ) ) ) )
 ```
 
 Execution order per request, outermost first:
@@ -39,7 +39,10 @@ Execution order per request, outermost first:
    (default `30s`), bounding DB work.
 4. **authHeader** — if `AUTH_HEADER` is configured, requires it and stores its
    value in the request context for logging. This is the *only* auth check.
-5. **mux** — Go 1.22 `http.ServeMux` with method-aware patterns.
+5. **base** — only when `BASE_PATH` is set: an outer `ServeMux` that strips
+   the prefix (`http.StripPrefix`), redirects the bare prefix to its trailing
+   slash form, and `404`s everything else. Logging sees the full path.
+6. **mux** — Go 1.22 `http.ServeMux` with method-aware patterns.
 
 ## Request flow (data)
 

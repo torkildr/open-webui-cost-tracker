@@ -1,126 +1,167 @@
 # Frontend
 
-A single-page dashboard built with **Svelte 5 + Vite + Apache ECharts**,
-compiled to static files in `web/dist` and embedded in the Go binary. There is
-no separate web server and no client-side router.
+A single-page dashboard built with **Svelte 5 + Vite + Tailwind CSS v4 +
+Apache ECharts**, compiled to static files in `web/dist` and embedded in the Go
+binary. There is no separate web server and no client-side router.
+
+## Design language
+
+The UI deliberately mirrors Open WebUI's admin **Analytics** page
+(`src/lib/components/admin/Analytics/Dashboard.svelte` upstream) so it feels
+native when linked from, or hosted next to, Open WebUI. See
+[decisions.md](decisions.md#d17-open-webui-design-language-with-tailwind-v4).
+
+| Element        | Convention (Tailwind classes as used by Open WebUI)                             |
+| -------------- | ------------------------------------------------------------------------------- |
+| Palette        | Open WebUI's zero-chroma `gray-50`…`gray-950` (incl. `gray-850`), in `app.css`. |
+| Page           | `bg-white` / `dark:bg-gray-900`, body text `gray-700` / `dark:gray-100`.        |
+| Font           | Open WebUI's stack (`-apple-system`, `Inter`, …); no bundled web font.          |
+| Heading        | `text-sm font-medium text-gray-900 dark:text-white`.                            |
+| Section labels | `text-xs text-gray-600 dark:text-gray-400`.                                     |
+| Controls       | Borderless, transparent, right-aligned `text-xs` native `<select>`/date inputs. |
+| Stats          | Inline row: value `text-gray-900 dark:text-gray-300`, label in `gray-500`.      |
+| Tables         | `text-xs` rows, uppercase headers, `border-b-[1.5px] border-gray-50 dark:border-gray-850/30`, hover tint, `#` index column, sortable headers with chevrons. |
+| Charts         | 1.5px lines, Tailwind-500 palette, faint fills, small bordered tooltip.         |
+| Footnote       | `ⓘ` note, `text-xs text-gray-500`, right-aligned.                               |
+
+Cost is the one deliberate departure: the range total is shown large
+(`text-3xl`) because it is what the tracker adds over Open WebUI's own
+analytics.
+
+## Theme
+
+`index.html` contains an inline script that runs before first paint:
+
+- Reads `localStorage.theme` with Open WebUI's values: `system` (default),
+  `light`, `dark`, `oled-dark` (overrides `--color-gray-800…950` with
+  near-black, as Open WebUI does), `her` (treated as light). Unknown values are
+  dark, matching Open WebUI.
+- Sets `dark`/`light` on `<html>`; Tailwind's `dark:` variant is class-based.
+- Re-applies on system preference changes and on `storage` events, so a theme
+  change in an Open WebUI tab is picked up live.
+
+`localStorage` is per origin. The theme is only shared with Open WebUI when the
+tracker is served from the same origin, e.g. under a path via `BASE_PATH`
+(see [configuration.md](configuration.md#base_path)). Otherwise the system
+preference applies.
+
+`lib/theme.svelte.ts` observes the `<html>` class and exposes the concrete
+chart colors (ECharts renders to canvas and cannot read CSS variables; the hex
+values are Open WebUI's oklch grays converted to sRGB).
 
 ## Layout
 
 ```
 web/
-├── index.html          # Vite entry, mounts #app
+├── index.html          # Vite entry, theme bootstrap script, mounts #app
 ├── package.json        # scripts: dev, build, preview, check
-├── vite.config.ts      # outDir: dist, dev proxy /api -> :8080
+├── vite.config.ts      # Tailwind + Svelte plugins, base, dev proxy
 ├── svelte.config.js    # vitePreprocess
 ├── tsconfig.json
 ├── dist/               # build output (embedded by Go; .gitkeep placeholder)
 └── src/
     ├── main.ts         # mount(App, { target: #app })
-    ├── app.css         # global dark theme
-    ├── App.svelte      # dashboard: filters, cards, charts, table
+    ├── app.css         # Tailwind import, Open WebUI tokens, base styles
+    ├── vite-env.d.ts   # vite/client types (CSS imports)
+    ├── App.svelte      # dashboard: controls, totals, chart, table
     └── lib/
-        ├── api.ts      # typed fetch client
-        ├── format.ts   # currency/token formatting
-        └── Chart.svelte# reusable ECharts wrapper
+        ├── api.ts          # typed fetch client
+        ├── format.ts       # currency/token formatting
+        ├── theme.svelte.ts # reactive theme + chart colors
+        └── Chart.svelte    # ECharts wrapper
 ```
+
+Page structure, top to bottom:
+
+1. Header: "Cost" title; controls for period (`Last 24 hours` … `Last 90
+   days`, `Custom range` with two date inputs), grouping, and metric; a small
+   spinner while loading.
+2. Total cost, then the inline stats row: requests, tokens (input/output in
+   the tooltip), users, chats, cost per request.
+3. Time-series chart with a clickable HTML legend (hidden for `groupBy=chat`,
+   which has no time series).
+4. Breakdown table: `#`, name, cost, cost share `%`, requests, tokens, users
+   (not for `user`), chats (not for `chat`).
+5. Footnote explaining that cost is provider-reported `usage.cost`.
 
 ## State model (`App.svelte`)
 
-Svelte 5 runes are used throughout.
+Svelte 5 runes throughout.
 
-| State      | Type                    | Purpose                                         |
-| ---------- | ----------------------- | ----------------------------------------------- |
-| `preset`   | `24h \| 7d \| 30d \| 90d \| custom` | Selected quick range.            |
-| `groupBy`  | `model \| user \| chat \| day` | Dimension sent to `/api/usage`.          |
-| `metric`   | `cost \| tokens`        | Which measure the time-series chart shows.      |
-| `from`,`to`| ISO strings             | Range sent to the API.                          |
-| `loading`  | boolean                 | Disables refresh while a request is in flight.  |
-| `error`    | string \| null          | Error banner.                                   |
-| `data`     | `UsageResponse \| null` | Last successful response.                       |
+| State                      | Purpose                                                        |
+| -------------------------- | -------------------------------------------------------------- |
+| `period`                   | `24h \| 7d \| 30d \| 90d \| custom`.                           |
+| `customStart`, `customEnd` | `YYYY-MM-DD` local dates for `custom`, inclusive.              |
+| `groupBy`                  | Dimension sent to `/api/usage`.                                |
+| `metric`                   | `cost \| tokens` for the chart; client-side only.              |
+| `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
+| `hidden`                   | Series names hidden via the legend; reset when `groupBy` changes. |
+| `loading`, `error`, `data` | Request state and last successful response.                    |
 
 Behavior:
 
-- `onMount` initializes the range to the last 30 days and loads once.
-- Clicking a preset recomputes `from`/`to` from `new Date()` and immediately
-  reloads.
-- Changing `groupBy` triggers a reload (`onchange={load}`). Changing `metric`
-  does **not** hit the network — both cost and token data are already in the
-  response.
-- The `custom` preset exists in the type but the UI has no date inputs yet;
-  only the four quick presets are exposed. (Known follow-up: wire up custom
-  date inputs.)
+- One `$effect` reloads whenever `period`, the custom dates, or `groupBy`
+  change. Responses from superseded requests are discarded.
+- Ranges are computed in the browser: presets are rolling windows ending now;
+  custom ranges span local midnight to 23:59:59 of the end date. Both are sent
+  as RFC 3339 instants.
+- `tz` is the browser's IANA timezone, so day/hour buckets match the viewer's
+  calendar.
+- `period`, `groupBy`, `metric`, and the custom dates persist in
+  `localStorage` under `costTracker.view` (namespaced because the origin may be
+  shared with Open WebUI).
 
 ## Charts (`lib/Chart.svelte`)
 
-A thin wrapper around ECharts:
+A thin ECharts wrapper:
 
-- Uses `echarts/core` with explicit module registration (`LineChart`,
-  `BarChart`, `GridComponent`, `TooltipComponent`, `LegendComponent`,
-  `DataZoomComponent`, `CanvasRenderer`) to keep the bundle tree-shaken.
-- Initializes on mount, disposes on destroy, resizes on `window.resize`.
-- Re-applies the chart option via `$effect` whenever the `option` prop changes
-  (`setOption(option, true)`).
+- `echarts/core` with explicit registration (`LineChart`, `GridComponent`,
+  `TooltipComponent`, `DataZoomComponent`, `CanvasRenderer`).
+- Resizes via `ResizeObserver` on its container; disposes on destroy.
+- Re-applies the option via `$effect` (`setOption(option, true)`).
 
 ### Time-series chart
 
-Built in `buildTimeOption(data, metric, groupBy)`:
+`buildSeries` turns the response into `{ times, series }`;
+`buildTimeOption` renders the visible series:
 
-- **`groupBy` = `model`/`user`/`chat`**: one stacked area series per key from
-  `series_keys`, values aggregated per `time` bucket from `timeseries`. Series
-  are named by the matching row `label` (e.g. user name instead of user id).
-- **`groupBy` = `day`**: a single area series built directly from `rows`
-  (one point per day), since each row already is a time bucket.
-- Y-axis and tooltip format according to `metric` (`formatAxisCost` /
-  `formatTokens`).
-- Interactive zoom via `dataZoom` (mouse-wheel `inside` + slider). Scrollable
-  legend for many series.
-
-### Top-cost bar chart
-
-Built in `buildBarOption(data)`: the top 15 breakdown rows by cost, horizontal
-bars, truncated labels, cost-formatted tooltips.
-
-## Summary cards and table
-
-- Cards: total cost, total tokens (with in/out hint), requests, active users,
-  average cost per request.
-- Table: breakdown rows sorted by cost, columns adapt to `groupBy` (cost,
-  requests, tokens, and users for `model`/`day`). Empty state renders a
-  "No usage in this range." row.
+- `model`/`user`: one stacked line per `series_keys` entry, named by the row
+  `label` (user names, not ids). `other` is gray.
+- `day`: a single series built from `rows`.
+- Colors: Open WebUI's analytics palette (Tailwind 500 shades), assigned by
+  position in `series_keys`, stable when series are hidden.
+- No legend component; the HTML legend above the chart toggles `hidden`.
+- Axis labels: `M/D` (day) or hour (hourly), via `Intl.DateTimeFormat`.
+- Tooltip: date header, non-zero series sorted by value, total.
+- Zoom: `inside` data zoom on Ctrl/⌘ + wheel only, so page scrolling is never
+  captured. No slider.
 
 ## Formatting (`lib/format.ts`)
 
-| Function          | Behavior                                                        |
-| ----------------- | --------------------------------------------------------------- |
-| `formatCost`      | USD; 2–4 decimals, or 4–6 decimals for values < $1 when `precise`. |
-| `formatTokens`    | Compact notation (`1.2M`).                                       |
-| `formatInt`       | Grouped integer.                                                 |
-| `formatAxisCost`  | Compact axis labels (`$1.2k`, `$0.042`).                         |
+| Function         | Behavior                                                             |
+| ---------------- | -------------------------------------------------------------------- |
+| `formatCost`     | USD; 2 decimals at ≥ $1 or zero, 3 significant digits below $1.      |
+| `formatTokens`   | Compact notation (`1.2M`).                                           |
+| `formatInt`      | Grouped integer.                                                     |
+| `formatAxisCost` | Compact axis labels (`$1.2k`, `$0.042`, `$0`).                       |
 
 ## API client (`lib/api.ts`)
 
-- Exports the response types mirroring the Go structs and the `fetchUsage`
-  function.
-- `fetchUsage` builds `/api/usage` query params, throws `Error` with the
-  backend's `error` field on non-2xx, and returns the parsed payload.
-- Only `/api/usage` is called by the UI today (`/api/summary`, `/api/models`,
-  `/api/meta` are available for future UI).
+- Response types mirroring the Go structs, and `fetchUsage`.
+- Requests use the **relative** URL `api/usage`, resolved against
+  `<base href>` so the app works under any `BASE_PATH`.
+- Throws `Error` with the backend's `error` field on non-2xx.
+- Only `/api/usage` is called today.
 
-## Styling
+## Build, base path & dev server
 
-`app.css` defines a dark theme via CSS custom properties (`--bg`, `--panel`,
-`--accent`, …) and system fonts. Layout is responsive: cards use an
-auto-fit grid, the two panels stack below 1000px. No CSS framework is used to
-keep the bundle small.
-
-## Build & embed
-
-- `npm run build` (Vite) emits `web/dist/index.html` plus hashed assets.
-- The Docker build runs this before `go build`, and
-  `//go:embed all:web/dist` in `main.go` compiles the assets into the binary.
-- In development, the `web` container runs `npm run dev` on `:5173` and proxies
-  `/api` to `API_PROXY_TARGET` (default `http://localhost:8080`; the dev compose
-  sets `http://api:8080`). `VITE_USE_POLLING` enables polling file watching
-  for bind mounts. See [architecture.md](architecture.md#development-stack).
-- Verification: `npm run check` (`svelte-check`) and `npm run build` both run in
-  the image build; `make check` runs `svelte-check` in the dev container.
+- `npm run build` emits `dist/index.html` plus hashed assets with relative
+  URLs (`base: './'`). The server injects `<base href="{BASE_PATH}/">` into
+  `index.html` at startup, so one build works under any prefix.
+- In dev, Vite's `base` and the `/api` proxy path follow `BASE_PATH`, so
+  `BASE_PATH=/cost make dev` serves at `http://localhost:5173/cost/`. The proxy
+  target is `API_PROXY_TARGET` (default `http://localhost:8080`; the dev compose
+  sets `http://api:8080`). `VITE_USE_POLLING` enables polling file watching.
+  See [architecture.md](architecture.md#development-stack).
+- Verification: `npm run check` (`svelte-check`) and `npm run build` both run
+  in the image build; `make check` runs `svelte-check` in the dev container.

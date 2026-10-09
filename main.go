@@ -56,7 +56,7 @@ func main() {
 	}
 
 	go func() {
-		slog.Info("listening", "addr", cfg.ListenAddr, "auth_header", cfg.AuthHeader)
+		slog.Info("listening", "addr", cfg.ListenAddr, "base_path", cfg.BasePath, "auth_header", cfg.AuthHeader)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			slog.Error("server", "error", err)
 			stop()

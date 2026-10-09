@@ -3,6 +3,7 @@
 #   make dev            # or: docker compose -f compose.dev.yaml up --build
 #
 # UI:  http://localhost:5173   (Vite, hot reload, proxies /api to the api service)
+#      BASE_PATH=/cost make dev  serves everything under /cost/ instead
 # API: http://localhost:8080   (Go, rebuilt by air on change)
 # DB:  localhost:55432         (openwebui / password)
 name: owui-cost-tracker-dev
@@ -36,6 +37,7 @@ services:
       dockerfile: dev/api.Dockerfile
     environment:
       DATABASE_URL: postgresql://openwebui:password@db:5432/openwebui
+      BASE_PATH: ${BASE_PATH:-}
       AUTH_HEADER: ${AUTH_HEADER:-}
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-UTC}
       MAX_SERIES: ${MAX_SERIES:-8}
@@ -58,6 +60,7 @@ services:
       npm ci --no-audit --no-fund; exec npm run dev -- --host 0.0.0.0'
     environment:
       API_PROXY_TARGET: http://api:8080
+      BASE_PATH: ${BASE_PATH:-}
       VITE_USE_POLLING: '1'
     volumes:
       - ./web:/app

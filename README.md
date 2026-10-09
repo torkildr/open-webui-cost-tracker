@@ -7,8 +7,10 @@ interactive charts.
 
 - **Backend:** Go + [`pgx`](https://github.com/jackc/pgx), JSON API, all
   aggregation done in SQL.
-- **Frontend:** Svelte 5 + Vite + [Apache ECharts](https://echarts.apache.org),
-  built to static files and embedded into the Go binary.
+- **Frontend:** Svelte 5 + Vite + Tailwind v4 +
+  [Apache ECharts](https://echarts.apache.org), styled after Open WebUI's admin
+  Analytics page (and following its light/dark theme), built to static files
+  and embedded into the Go binary.
 - **Image:** multi-stage build, runtime on `distroless/static` (~15 MB). Builds
   natively for any target platform, e.g. `--platform linux/amd64` on arm64.
 
@@ -58,6 +60,7 @@ All configuration is via environment variables:
 | ---------------------- | -------- | ------------------------------------------------------------------ |
 | `DATABASE_URL`         | —        | **Required.** Postgres DSN, e.g. `postgresql://user:pass@host/db`. |
 | `LISTEN_ADDR`          | `:8080`  | HTTP bind address.                                                 |
+| `BASE_PATH`            | —        | URL prefix to serve under, e.g. `/cost` (proxy keeps the prefix).  |
 | `AUTH_HEADER`          | —        | Header set by your auth proxy; empty disables the check.           |
 | `AUTH_HEADER_REQUIRED` | `true`\* | Return `401` when the header is missing.                           |
 | `DEFAULT_TIMEZONE`     | `UTC`    | Timezone for day/hour buckets (overridable per request).           |
@@ -114,7 +117,8 @@ make dev     # foreground; or `make up` / `make down`
 | http://localhost:8080    | API (rebuilt on `.go` changes)             |
 | `localhost:55432`        | Mock DB, `openwebui` / `password`          |
 
-Ports are overridable with `WEB_PORT`, `API_PORT`, `DB_PORT`. Seeding on first
+Ports are overridable with `WEB_PORT`, `API_PORT`, `DB_PORT`.
+`BASE_PATH=/cost make dev` serves everything under `/cost/`, as in production. Seeding on first
 start is controlled by `MOCK_SEED` (`0` to start empty), `MOCK_SEED_DAYS`,
 `MOCK_SEED_USERS`, `MOCK_SEED_PER_DAY`.
 

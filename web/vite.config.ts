@@ -1,11 +1,16 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import tailwindcss from '@tailwindcss/vite';
 
 // API_PROXY_TARGET lets the containerized dev server reach the api service.
 const apiTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:8080';
+// Mirrors the server's BASE_PATH in dev. Production builds use relative URLs
+// and the server injects <base href>, so one build works under any prefix.
+const basePath = (process.env.BASE_PATH ?? '').replace(/^\/*/, '/').replace(/\/+$/, '');
 
-export default defineConfig({
-	plugins: [svelte()],
+export default defineConfig(({ command }) => ({
+	base: command === 'serve' ? `${basePath}/` : './',
+	plugins: [tailwindcss(), svelte()],
 	build: {
 		outDir: 'dist',
 		emptyOutDir: true,
@@ -15,9 +20,9 @@ export default defineConfig({
 		port: 5173,
 		strictPort: true,
 		proxy: {
-			'/api': apiTarget
+			[`${basePath}/api`]: apiTarget
 		},
 		// Bind mounts from a macOS host do not reliably deliver inotify events.
 		watch: process.env.VITE_USE_POLLING ? { usePolling: true, interval: 300 } : undefined
 	}
-});
+}));

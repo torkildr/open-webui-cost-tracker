@@ -6,6 +6,7 @@ services:
       - '${PORT:-8080}:8080'
     environment:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL to your Open WebUI Postgres DSN}
+      BASE_PATH: ${BASE_PATH:-}
       AUTH_HEADER: ${AUTH_HEADER:-}
       AUTH_HEADER_REQUIRED: ${AUTH_HEADER_REQUIRED:-true}
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-UTC}

@@ -54,6 +54,7 @@ export interface UsageQuery {
 	from: string;
 	to: string;
 	groupBy: GroupBy;
+	tz?: string;
 	interval?: string;
 	limit?: number;
 }
@@ -64,10 +65,12 @@ export async function fetchUsage(query: UsageQuery): Promise<UsageResponse> {
 		to: query.to,
 		groupBy: query.groupBy
 	});
+	if (query.tz) params.set('tz', query.tz);
 	if (query.interval) params.set('interval', query.interval);
 	if (query.limit) params.set('limit', String(query.limit));
 
-	const res = await fetch(`/api/usage?${params.toString()}`, {
+	// Relative so it resolves against <base href> when mounted under BASE_PATH.
+	const res = await fetch(`api/usage?${params.toString()}`, {
 		headers: { Accept: 'application/json' }
 	});
 	if (!res.ok) {

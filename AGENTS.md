@@ -92,7 +92,9 @@ There are no automated tests yet (see open questions in
   aligned when either changes.
 - **Frontend**: Svelte 5 runes (`$state`, `$derived`, `$props`, `$effect`).
   Import ECharts from `echarts/core` and register only the modules used, to
-  keep the bundle small.
+  keep the bundle small. Style with Tailwind following Open WebUI's admin
+  Analytics conventions (see `spec/frontend.md#design-language`); check new UI
+  in both light and dark. Keep all URLs relative so `BASE_PATH` keeps working.
 - **Auth**: never implement credential handling. Auth is delegated to an
   upstream proxy via `AUTH_HEADER`; the tracker only checks presence and logs
   the identity. Do not expose the service on a public interface without a

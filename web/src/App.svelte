@@ -1,293 +1,470 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import Chart from './lib/Chart.svelte';
-	import { fetchUsage, type GroupBy, type SeriesPoint, type UsageResponse } from './lib/api';
+	import { fetchUsage, type GroupBy, type GroupRow, type UsageResponse } from './lib/api';
 	import { formatAxisCost, formatCost, formatInt, formatTokens } from './lib/format';
+	import { otherColor, seriesColors, theme, type ChartTheme } from './lib/theme.svelte';
 
-	type Preset = '24h' | '7d' | '30d' | '90d' | 'custom';
+	type Period = '24h' | '7d' | '30d' | '90d' | 'custom';
 	type Metric = 'cost' | 'tokens';
+	type SortKey = 'label' | 'cost' | 'requests' | 'total_tokens' | 'users' | 'chats';
 
-	const presets: { id: Preset; label: string }[] = [
-		{ id: '24h', label: '24h' },
-		{ id: '7d', label: '7d' },
-		{ id: '30d', label: '30d' },
-		{ id: '90d', label: '90d' }
+	const periods: { id: Period; label: string }[] = [
+		{ id: '24h', label: 'Last 24 hours' },
+		{ id: '7d', label: 'Last 7 days' },
+		{ id: '30d', label: 'Last 30 days' },
+		{ id: '90d', label: 'Last 90 days' },
+		{ id: 'custom', label: 'Custom range' }
 	];
 
-	const groupOptions: { id: GroupBy; label: string }[] = [
-		{ id: 'model', label: 'Model' },
-		{ id: 'user', label: 'User' },
-		{ id: 'chat', label: 'Chat' },
-		{ id: 'day', label: 'Day' }
+	const groupOptions: { id: GroupBy; label: string; noun: string }[] = [
+		{ id: 'model', label: 'By model', noun: 'Model' },
+		{ id: 'user', label: 'By user', noun: 'User' },
+		{ id: 'chat', label: 'By chat', noun: 'Chat' },
+		{ id: 'day', label: 'By day', noun: 'Date' }
 	];
 
-	let preset = $state<Preset>('30d');
-	let groupBy = $state<GroupBy>('model');
-	let metric = $state<Metric>('cost');
-	let from = $state('');
-	let to = $state('');
+	// Namespaced: when served from Open WebUI's origin, localStorage is shared.
+	const storageKey = 'costTracker.view';
+	const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+	function isoDate(d: Date) {
+		const pad = (n: number) => String(n).padStart(2, '0');
+		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+	}
+
+	function restore() {
+		const today = isoDate(new Date());
+		const defaults = {
+			period: '30d' as Period,
+			groupBy: 'model' as GroupBy,
+			metric: 'cost' as Metric,
+			customStart: isoDate(new Date(Date.now() - 30 * 86400_000)),
+			customEnd: today
+		};
+		try {
+			return { ...defaults, ...JSON.parse(localStorage.getItem(storageKey) ?? '{}') };
+		} catch {
+			return defaults;
+		}
+	}
+
+	const saved = restore();
+	let period = $state<Period>(saved.period);
+	let groupBy = $state<GroupBy>(saved.groupBy);
+	let metric = $state<Metric>(saved.metric);
+	let customStart = $state<string>(saved.customStart);
+	let customEnd = $state<string>(saved.customEnd);
+
+	let sortKey = $state<SortKey>('cost');
+	let sortDir = $state<'asc' | 'desc'>('desc');
+
+	// Series hidden via the legend; cleared when the grouping changes.
+	let hidden = $state<Set<string>>(new Set());
+
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let data = $state<UsageResponse | null>(null);
 
-	function computeRange(p: Preset) {
+	function range(p: Period, start: string, end: string) {
+		if (p === 'custom') {
+			// Local calendar days, inclusive.
+			return {
+				from: new Date(`${start}T00:00:00`).toISOString(),
+				to: new Date(`${end}T23:59:59`).toISOString()
+			};
+		}
+		const hours = { '24h': 24, '7d': 168, '30d': 720, '90d': 2160 }[p];
 		const to = new Date();
-		const from = new Date(to);
-		if (p === '24h') from.setTime(to.getTime() - 24 * 3600 * 1000);
-		else if (p === '7d') from.setDate(from.getDate() - 7);
-		else if (p === '30d') from.setDate(from.getDate() - 30);
-		else if (p === '90d') from.setDate(from.getDate() - 90);
-		return { from: from.toISOString(), to: to.toISOString() };
+		return { from: new Date(to.getTime() - hours * 3600_000).toISOString(), to: to.toISOString() };
 	}
 
-	async function load() {
-		if (!from || !to) return;
+	$effect(() => {
+		try {
+			localStorage.setItem(
+				storageKey,
+				JSON.stringify({ period, groupBy, metric, customStart, customEnd })
+			);
+		} catch {
+			/* storage unavailable */
+		}
+	});
+
+	// Reload whenever the query inputs change; metric and sorting are client-side.
+	let requestId = 0;
+	$effect(() => {
+		if (period === 'custom' && (!customStart || !customEnd || customEnd < customStart)) return;
+		const query = { ...range(period, customStart, customEnd), groupBy, tz: timezone };
+		const id = ++requestId;
 		loading = true;
 		error = null;
-		try {
-			data = await fetchUsage({ from, to, groupBy });
-		} catch (e) {
-			error = e instanceof Error ? e.message : String(e);
-		} finally {
-			loading = false;
+		fetchUsage(query)
+			.then((res) => {
+				if (id === requestId) data = res;
+			})
+			.catch((e) => {
+				if (id === requestId) error = e instanceof Error ? e.message : String(e);
+			})
+			.finally(() => {
+				if (id === requestId) loading = false;
+			});
+	});
+
+	$effect(() => {
+		// Dates read best newest-first; everything else by cost.
+		sortKey = groupBy === 'day' ? 'label' : 'cost';
+		sortDir = 'desc';
+		hidden = new Set();
+	});
+
+	function toggleSort(key: SortKey) {
+		if (sortKey === key) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+		else {
+			sortKey = key;
+			sortDir = key === 'label' ? 'asc' : 'desc';
 		}
 	}
 
-	function applyPreset(p: Preset) {
-		preset = p;
-		const r = computeRange(p);
-		from = r.from;
-		to = r.to;
-		load();
-	}
-
-	onMount(() => {
-		const r = computeRange('30d');
-		from = r.from;
-		to = r.to;
-		load();
+	const rows = $derived.by(() => {
+		if (!data) return [];
+		const dir = sortDir === 'asc' ? 1 : -1;
+		return [...data.rows].sort((a: GroupRow, b: GroupRow) => {
+			const av = a[sortKey];
+			const bv = b[sortKey];
+			const cmp = typeof av === 'string' ? av.localeCompare(bv as string) : av - (bv as number);
+			return cmp * dir || a.key.localeCompare(b.key);
+		});
 	});
 
-	function valueOf(p: SeriesPoint, m: Metric) {
-		return m === 'cost' ? p.cost : p.total_tokens;
+	const group = $derived(groupOptions.find((g) => g.id === groupBy)!);
+	const showUsers = $derived(groupBy !== 'user');
+	const showChats = $derived(groupBy !== 'chat');
+	const hasSeries = $derived(groupBy !== 'chat');
+	const hourly = $derived(data?.range.interval === 'hour');
+
+	const dayFormat = new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric' });
+	const hourFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
+	const longFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+	const longHourFormat = new Intl.DateTimeFormat(undefined, {
+		month: 'short',
+		day: 'numeric',
+		hour: 'numeric'
+	});
+
+	// Buckets are calendar labels in `timezone`; parse them as local wall time.
+	const bucketDate = (t: string) => new Date(t.length === 10 ? `${t}T00:00:00` : `${t}:00`);
+	const axisLabel = (t: string) =>
+		(t.length === 10 ? dayFormat : hourFormat).format(bucketDate(t));
+	const tooltipLabel = (t: string) =>
+		(t.length === 10 ? longFormat : longHourFormat).format(bucketDate(t));
+
+	function escapeHtml(s: string) {
+		return s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 	}
 
-	function buildTimeOption(d: UsageResponse | null, m: Metric, g: GroupBy) {
-		if (!d) return {};
+	interface Series {
+		name: string;
+		color: string;
+		data: number[];
+	}
+
+	function buildSeries(d: UsageResponse | null, m: Metric, g: GroupBy) {
+		if (!d) return { times: [] as string[], series: [] as Series[] };
+		const pick = (p: { cost: number; total_tokens: number }) => (m === 'cost' ? p.cost : p.total_tokens);
 		let times: string[];
-		let series: Record<string, unknown>[];
+		let series: Series[];
 
 		if (g === 'day') {
-			times = [...d.rows.map((r) => r.key)].sort();
+			times = d.rows.map((r) => r.key).sort();
 			const byTime = new Map(d.rows.map((r) => [r.key, r]));
 			series = [
 				{
 					name: m === 'cost' ? 'Cost' : 'Tokens',
-					type: 'line',
-					areaStyle: {},
-					showSymbol: false,
-					smooth: false,
-					data: times.map((t) => {
-						const r = byTime.get(t);
-						return r ? (m === 'cost' ? r.cost : r.total_tokens) : 0;
-					})
+					color: seriesColors[0],
+					data: times.map((k) => pick(byTime.get(k)!))
 				}
 			];
 		} else {
 			times = [...new Set(d.timeseries.map((p) => p.time))].sort();
-			const idx = new Map<string, number>();
-			times.forEach((t, i) => idx.set(t, i));
-			const byKey = new Map<string, number[]>();
-			for (const k of d.series_keys) byKey.set(k, new Array(times.length).fill(0));
-			for (const p of d.timeseries) {
-				const arr = byKey.get(p.key);
-				const i = idx.get(p.time);
-				if (arr && i !== undefined) arr[i] += valueOf(p, m);
-			}
+			const idx = new Map(times.map((k, i) => [k, i]));
 			const labels = new Map(d.rows.map((r) => [r.key, r.label]));
-			series = d.series_keys.map((k) => ({
-				name: labels.get(k) ?? k,
-				type: 'line',
-				stack: 'total',
-				areaStyle: {},
-				emphasis: { focus: 'series' },
-				showSymbol: false,
-				smooth: false,
-				data: byKey.get(k) ?? []
+			const values = new Map(d.series_keys.map((k) => [k, new Array(times.length).fill(0)]));
+			for (const p of d.timeseries) values.get(p.key)![idx.get(p.time)!] += pick(p);
+			series = d.series_keys.map((k, i) => ({
+				name: k === 'other' ? 'Other' : (labels.get(k) ?? k),
+				color: k === 'other' ? otherColor : seriesColors[i % seriesColors.length],
+				data: values.get(k)!
 			}));
 		}
-
-		const fmt = (v: number) => (m === 'cost' ? formatAxisCost(v) : formatTokens(v));
-		return {
-			tooltip: {
-				trigger: 'axis',
-				valueFormatter: (v: number) => (m === 'cost' ? formatCost(v, true) : formatInt(v))
-			},
-			legend: { type: 'scroll', top: 0, textStyle: { color: '#cbd5e1' } },
-			grid: { left: 70, right: 24, top: 40, bottom: 56 },
-			xAxis: { type: 'category', data: times, boundaryGap: false },
-			yAxis: { type: 'value', axisLabel: { formatter: fmt } },
-			dataZoom: [
-				{ type: 'inside' },
-				{ type: 'slider', height: 18, bottom: 12 }
-			],
-			series
-		};
+		return { times, series };
 	}
 
-	function buildBarOption(d: UsageResponse | null) {
-		if (!d) return {};
-		const top = [...d.rows]
-			.sort((a, b) => b.cost - a.cost)
-			.slice(0, 15)
-			.reverse();
+	function buildTimeOption(
+		times: string[],
+		all: Series[],
+		hide: Set<string>,
+		m: Metric,
+		t: ChartTheme
+	) {
+		if (!times.length) return null;
+		const series = all.filter((s) => !hide.has(s.name));
+		const fmtValue = (v: number) => (m === 'cost' ? formatCost(v) : formatInt(v));
+		const small = { color: t.muted, fontSize: 10 };
+
 		return {
-			tooltip: {
-				trigger: 'axis',
-				axisPointer: { type: 'shadow' },
-				valueFormatter: (v: number) => formatCost(v, true)
-			},
-			grid: { left: 150, right: 30, top: 10, bottom: 24 },
-			xAxis: { type: 'value', axisLabel: { formatter: formatAxisCost } },
-			yAxis: {
+			animationDuration: 300,
+			textStyle: { fontFamily: getComputedStyle(document.body).fontFamily },
+			grid: { left: 0, right: 4, top: 8, bottom: 0, containLabel: true },
+			xAxis: {
 				type: 'category',
-				data: top.map((r) => r.label),
-				axisLabel: { width: 140, overflow: 'truncate' }
+				data: times,
+				boundaryGap: false,
+				axisLine: { lineStyle: { color: t.line } },
+				axisTick: { show: false },
+				axisLabel: { ...small, formatter: axisLabel, hideOverlap: true }
 			},
-			series: [
-				{
-					type: 'bar',
-					data: top.map((r) => r.cost),
-					itemStyle: { borderRadius: [0, 4, 4, 0] },
-					barMaxWidth: 22
+			yAxis: {
+				type: 'value',
+				splitNumber: 3,
+				axisLabel: { ...small, formatter: m === 'cost' ? formatAxisCost : formatTokens },
+				splitLine: { lineStyle: { color: t.line, type: 'dashed' } }
+			},
+			tooltip: {
+				trigger: 'axis',
+				backgroundColor: t.tooltipBg,
+				borderColor: t.tooltipBorder,
+				borderWidth: 1,
+				padding: [6, 10],
+				textStyle: { color: t.tooltipText, fontSize: 11 },
+				extraCssText: 'border-radius:4px;box-shadow:0 1px 2px rgb(0 0 0 / 0.05);',
+				axisPointer: { type: 'line', lineStyle: { color: t.muted, width: 1 } },
+				formatter: (items: { axisValue: string; seriesName: string; value: number; color: string }[]) => {
+					if (!items.length) return '';
+					const shown = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value);
+					const total = items.reduce((s, i) => s + i.value, 0);
+					const row = (color: string | null, name: string, value: number) =>
+						`<div style="display:flex;gap:12px;justify-content:space-between;align-items:center">` +
+						`<span style="display:flex;gap:6px;align-items:center">` +
+						(color ? `<span style="width:6px;height:6px;border-radius:9999px;background:${color}"></span>` : '') +
+						`${escapeHtml(name)}</span><span style="font-variant-numeric:tabular-nums">${fmtValue(value)}</span></div>`;
+					return (
+						`<div style="color:${t.muted};font-size:10px;margin-bottom:4px">${tooltipLabel(items[0].axisValue)}</div>` +
+						shown.map((i) => row(i.color, i.seriesName, i.value)).join('') +
+						(shown.length > 1
+							? `<div style="border-top:1px solid ${t.tooltipBorder};margin-top:4px;padding-top:4px">${row(null, 'Total', total)}</div>`
+							: '')
+					);
 				}
-			]
+			},
+			dataZoom: [{ type: 'inside', zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false }],
+			series: series.map((s) => ({
+				name: s.name,
+				type: 'line',
+				stack: 'total',
+				data: s.data,
+				color: s.color,
+				showSymbol: false,
+				symbolSize: 5,
+				lineStyle: { width: 1.5 },
+				areaStyle: { opacity: t.dark ? 0.12 : 0.08 },
+				emphasis: { focus: 'series' }
+			}))
 		};
 	}
 
-	const rows = $derived(data ? [...data.rows].sort((a, b) => b.cost - a.cost) : []);
-	const timeOption = $derived(buildTimeOption(data, metric, groupBy));
-	const barOption = $derived(buildBarOption(data));
+	const chartData = $derived(buildSeries(data, metric, groupBy));
+	const timeOption = $derived(
+		buildTimeOption(chartData.times, chartData.series, hidden, metric, theme.current)
+	);
+
+	function toggleSeries(name: string) {
+		const next = new Set(hidden);
+		if (!next.delete(name)) next.add(name);
+		hidden = next;
+	}
+	const totalCost = $derived(data?.totals.cost ?? 0);
 </script>
 
-<main>
-	<header>
-		<div>
-			<h1>Open WebUI Cost Tracker</h1>
-			<p class="sub">Token usage and cost from the Open WebUI Postgres database.</p>
+{#snippet sortHeader(key: SortKey, label: string, right = true)}
+	<th scope="col" class="px-2.5 py-2 cursor-pointer select-none" onclick={() => toggleSort(key)}>
+		<div class="flex gap-1.5 items-center {right ? 'justify-end' : ''}">
+			{label}
+			<svg
+				class="size-2 {sortKey === key ? '' : 'invisible'}"
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="3"
+				aria-hidden="true"
+			>
+				<path
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					d={sortKey === key && sortDir === 'asc' ? 'm4.5 15.75 7.5-7.5 7.5 7.5' : 'm19.5 8.25-7.5 7.5-7.5-7.5'}
+				/>
+			</svg>
 		</div>
-		<div class="controls">
-			<div class="presets">
-				{#each presets as p (p.id)}
-					<button
-						class:active={preset === p.id}
-						onclick={() => applyPreset(p.id)}
-						type="button">{p.label}</button
-					>
+	</th>
+{/snippet}
+
+{#snippet stat(value: string, label: string, title = '')}
+	<span {title} class={title ? 'cursor-help' : ''}
+		><span class="font-normal text-gray-900 dark:text-gray-300 tabular-nums">{value}</span>
+		{label}</span
+	>
+{/snippet}
+
+<main class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6">
+	<div class="flex items-center justify-between mb-2 gap-2">
+		<h2 class="text-sm font-medium text-gray-900 dark:text-white shrink-0">Cost</h2>
+		<div class="flex items-center gap-1 flex-wrap justify-end min-w-0">
+			{#if loading}
+				<svg class="size-3.5 animate-spin text-gray-400 mr-1" viewBox="0 0 24 24" fill="none" aria-label="Loading">
+					<circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" class="opacity-25" />
+					<path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+				</svg>
+			{/if}
+			{#if period === 'custom'}
+				<input
+					type="date"
+					bind:value={customStart}
+					max={customEnd || undefined}
+					class="w-fit rounded-sm px-2 text-xs bg-transparent outline-none"
+				/>
+				<span class="text-xs text-gray-400">–</span>
+				<input
+					type="date"
+					bind:value={customEnd}
+					min={customStart || undefined}
+					class="w-fit rounded-sm px-2 text-xs bg-transparent outline-none"
+				/>
+			{/if}
+			<select bind:value={period} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
+				{#each periods as p (p.id)}
+					<option value={p.id}>{p.label}</option>
 				{/each}
-			</div>
-			<label>
-				Group by
-				<select bind:value={groupBy} onchange={load}>
-					{#each groupOptions as o (o.id)}
-						<option value={o.id}>{o.label}</option>
-					{/each}
-				</select>
-			</label>
-			<label>
-				Metric
-				<select bind:value={metric}>
-					<option value="cost">Cost</option>
-					<option value="tokens">Tokens</option>
-				</select>
-			</label>
-			<button class="refresh" onclick={load} disabled={loading} type="button">
-				{loading ? 'Loading…' : 'Refresh'}
-			</button>
+			</select>
+			<select bind:value={groupBy} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
+				{#each groupOptions as o (o.id)}
+					<option value={o.id}>{o.label}</option>
+				{/each}
+			</select>
+			<select bind:value={metric} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
+				<option value="cost">Cost</option>
+				<option value="tokens">Tokens</option>
+			</select>
 		</div>
-	</header>
+	</div>
 
 	{#if error}
-		<div class="error">{error}</div>
+		<div class="mb-3 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">
+			{error}
+		</div>
 	{/if}
 
 	{#if data}
-		<section class="cards">
-			<div class="card">
-				<span class="label">Total cost</span>
-				<span class="value">{formatCost(data.totals.cost, true)}</span>
+		<div class="px-0.5 pb-4">
+			<div class="text-3xl font-medium text-gray-900 dark:text-white tabular-nums tracking-tight">
+				{formatCost(totalCost)}
 			</div>
-			<div class="card">
-				<span class="label">Total tokens</span>
-				<span class="value">{formatTokens(data.totals.total_tokens)}</span>
-				<span class="hint"
-					>{formatTokens(data.totals.input_tokens)} in · {formatTokens(
-						data.totals.output_tokens
-					)} out</span
-				>
+			<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+				{@render stat(formatInt(data.totals.requests), 'requests')}
+				{@render stat(
+					formatTokens(data.totals.total_tokens),
+					'tokens',
+					`${formatInt(data.totals.input_tokens)} input · ${formatInt(data.totals.output_tokens)} output`
+				)}
+				{@render stat(formatInt(data.totals.users), 'users')}
+				{@render stat(formatInt(data.totals.chats), 'chats')}
+				{@render stat(
+					formatCost(data.totals.requests ? totalCost / data.totals.requests : 0),
+					'per request'
+				)}
 			</div>
-			<div class="card">
-				<span class="label">Requests</span>
-				<span class="value">{formatInt(data.totals.requests)}</span>
-			</div>
-			<div class="card">
-				<span class="label">Active users</span>
-				<span class="value">{formatInt(data.totals.users)}</span>
-			</div>
-			<div class="card">
-				<span class="label">Avg cost / request</span>
-				<span class="value"
-					>{formatCost(
-						data.totals.requests ? data.totals.cost / data.totals.requests : 0,
-						true
-					)}</span
-				>
-			</div>
-		</section>
+		</div>
 
-		<section class="panel">
-			<h2>{metric === 'cost' ? 'Cost' : 'Token'} over time</h2>
-			<Chart option={timeOption} height="380px" />
-		</section>
-
-		<section class="grid">
-			<div class="panel">
-				<h2>Top by cost</h2>
-				<Chart option={barOption} height="380px" />
-			</div>
-			<div class="panel">
-				<h2>{groupBy === 'day' ? 'Daily breakdown' : 'Breakdown'}</h2>
-				<div class="table-wrap">
-					<table>
-						<thead>
-							<tr>
-								<th>{groupBy === 'day' ? 'Date' : groupBy}</th>
-								<th class="num">Cost</th>
-								<th class="num">Requests</th>
-								<th class="num">Tokens</th>
-								{#if groupBy === 'model' || groupBy === 'day'}
-									<th class="num">Users</th>
-								{/if}
-							</tr>
-						</thead>
-						<tbody>
-							{#each rows as row (row.key)}
-								<tr>
-									<td class="key" title={row.label}>{row.label}</td>
-									<td class="num">{formatCost(row.cost, true)}</td>
-									<td class="num">{formatInt(row.requests)}</td>
-									<td class="num">{formatTokens(row.total_tokens)}</td>
-									{#if groupBy === 'model' || groupBy === 'day'}
-										<td class="num">{formatInt(row.users)}</td>
-									{/if}
-								</tr>
-							{:else}
-								<tr><td colspan={groupBy === 'model' || groupBy === 'day' ? 5 : 4} class="empty">No usage in this range.</td></tr>
-							{/each}
-						</tbody>
-					</table>
+		{#if hasSeries}
+			<div class="mb-5">
+				<div class="text-xs font-normal text-gray-600 dark:text-gray-400 mb-2 px-0.5">
+					{hourly ? 'Hourly' : 'Daily'} {metric === 'cost' ? 'cost' : 'tokens'}
 				</div>
+				{#if chartData.series.length > 1}
+					<div class="flex flex-wrap gap-x-3.5 gap-y-1 mb-2 px-0.5 text-[0.6875rem] text-gray-500 dark:text-gray-400">
+						{#each chartData.series as s (s.name)}
+							<button
+								type="button"
+								class="flex items-center gap-1.5 transition-opacity hover:text-gray-900 dark:hover:text-white {hidden.has(s.name) ? 'opacity-40' : ''}"
+								aria-pressed={!hidden.has(s.name)}
+								onclick={() => toggleSeries(s.name)}
+							>
+								<span class="size-1.5 rounded-full" style="background:{s.color}"></span>
+								<span class="truncate max-w-[12rem]">{s.name}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+				<Chart option={timeOption} height="240px" />
 			</div>
-		</section>
+		{/if}
+
+		<div>
+			<div class="text-xs font-normal text-gray-700 dark:text-gray-300 mb-1 px-0.5">
+				{groupBy === 'day' ? 'Daily breakdown' : `${group.noun} usage`}
+			</div>
+			<div class="scrollbar-hidden relative whitespace-nowrap overflow-x-auto max-w-full">
+				<table class="w-full text-sm text-left text-gray-500 dark:text-gray-400 table-auto">
+					<thead class="text-xs text-gray-800 uppercase bg-transparent dark:text-gray-200">
+						<tr class="border-b-[1.5px] border-gray-50 dark:border-gray-850/30">
+							<th scope="col" class="px-2.5 py-2 w-8">#</th>
+							{@render sortHeader('label', group.noun, false)}
+							{@render sortHeader('cost', 'Cost')}
+							<th scope="col" class="px-2.5 py-2 text-right w-16">%</th>
+							{@render sortHeader('requests', 'Requests')}
+							{@render sortHeader('total_tokens', 'Tokens')}
+							{#if showUsers}{@render sortHeader('users', 'Users')}{/if}
+							{#if showChats}{@render sortHeader('chats', 'Chats')}{/if}
+						</tr>
+					</thead>
+					<tbody>
+						{#each rows as row, idx (row.key)}
+							<tr class="text-xs hover:bg-gray-50 dark:hover:bg-gray-850 transition-colors">
+								<td class="px-3 py-1 text-gray-400">{idx + 1}</td>
+								<td class="px-3 py-1 font-normal text-gray-900 dark:text-white">
+									<span class="block truncate max-w-[18rem]" title={row.label === row.key ? row.key : `${row.label} (${row.key})`}
+										>{row.label}</span
+									>
+								</td>
+								<td class="px-3 py-1 text-right tabular-nums text-gray-900 dark:text-gray-200"
+									>{formatCost(row.cost)}</td
+								>
+								<td class="px-3 py-1 text-right tabular-nums text-gray-400"
+									>{totalCost > 0 ? ((row.cost / totalCost) * 100).toFixed(1) : '0.0'}%</td
+								>
+								<td class="px-3 py-1 text-right tabular-nums">{formatInt(row.requests)}</td>
+								<td
+									class="px-3 py-1 text-right tabular-nums cursor-help"
+									title="{formatInt(row.input_tokens)} input · {formatInt(row.output_tokens)} output"
+									>{formatTokens(row.total_tokens)}</td
+								>
+								{#if showUsers}<td class="px-3 py-1 text-right tabular-nums">{formatInt(row.users)}</td>{/if}
+								{#if showChats}<td class="px-3 py-1 text-right tabular-nums">{formatInt(row.chats)}</td>{/if}
+							</tr>
+						{:else}
+							<tr><td colspan="8" class="px-3 py-2 text-center text-xs text-gray-400">No data</td></tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		</div>
+
+		<div class="text-gray-500 text-xs mt-3 text-right">
+			ⓘ Cost is the provider-reported <code>usage.cost</code> in USD; responses without it count as $0.
+		</div>
+	{:else if !error}
+		<div class="my-10 flex justify-center">
+			<svg class="size-5 animate-spin text-gray-400" viewBox="0 0 24 24" fill="none" aria-label="Loading">
+				<circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" class="opacity-25" />
+				<path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+			</svg>
+		</div>
 	{/if}
 </main>

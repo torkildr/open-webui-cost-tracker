@@ -7,6 +7,7 @@ The binary is otherwise stateless.
 | ---------------------- | -------- | --------------------------------------------------------------------------- |
 | `DATABASE_URL`         | —        | **Required.** Postgres DSN for the Open WebUI database.                     |
 | `LISTEN_ADDR`          | `:8080`  | HTTP bind address.                                                          |
+| `BASE_PATH`            | *(empty)*| URL prefix to serve under, e.g. `/cost`. See below.                         |
 | `AUTH_HEADER`          | *(empty)*| Header injected by the upstream auth proxy. Empty disables the check.       |
 | `AUTH_HEADER_REQUIRED` | `true`\* | Return `401` when the configured header is missing/empty.                   |
 | `DEFAULT_TIMEZONE`     | `UTC`    | Fallback `tz` for day/hour buckets; validated with `time.LoadLocation`.     |
@@ -17,8 +18,34 @@ The binary is otherwise stateless.
 otherwise the check is skipped entirely.
 
 Invalid values for `AUTH_HEADER_REQUIRED`, `MAX_SERIES`, `QUERY_TIMEOUT` fall
-back to their defaults rather than failing startup. A missing `DATABASE_URL` is
-fatal.
+back to their defaults rather than failing startup. A missing `DATABASE_URL` or an
+invalid `BASE_PATH` is fatal.
+
+## `BASE_PATH`
+
+Mounts the whole service (API and UI) under a URL prefix, so a reverse proxy
+can expose it next to Open WebUI, e.g. `https://chat.example.com/cost/`.
+
+- Normalized: leading slash added, trailing slashes removed (`cost/` →
+  `/cost`). Empty or `/` means the root.
+- Segments may contain only `A-Z a-z 0-9 . _ ~ -`; `.`/`..` and empty segments
+  are rejected. The value is embedded in HTML, so this is enforced at startup.
+- With `BASE_PATH=/cost`: `/cost` redirects (301) to `/cost/`, the UI is at
+  `/cost/`, the API at `/cost/api/*`, and anything outside the prefix is
+  `404`. The proxy must forward the prefix unchanged (do not strip it).
+- Runtime only: the same image works under any prefix (see
+  [frontend.md](frontend.md#build-base-path--dev-server)).
+- Serving from Open WebUI's origin also shares its `localStorage.theme`, so the
+  dashboard follows the user's Open WebUI theme.
+
+Example (nginx, Open WebUI at `/`):
+
+```nginx
+location /cost/ {
+    proxy_pass http://cost-tracker:8080;   # no URI part: prefix is kept
+    proxy_set_header X-Auth-Request-Email $upstream_http_x_auth_request_email;
+}
+```
 
 ## `DATABASE_URL`
 

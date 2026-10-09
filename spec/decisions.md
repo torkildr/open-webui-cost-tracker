@@ -367,6 +367,65 @@ any repository change.
 
 ---
 
+## D16. Runtime `BASE_PATH` via `<base href>`
+
+**Context.** Operators want to host the tracker under a path of an existing
+host (typically Open WebUI's), e.g. `/cost/`, behind the same proxy.
+
+**Decision.** A `BASE_PATH` environment variable, applied at runtime. The Go
+server mounts its mux under the prefix with `http.StripPrefix`. The frontend is
+built with relative URLs (`base: './'`) and calls `api/...` relatively; the
+server injects `<base href="{BASE_PATH}/">` into `index.html` at startup.
+
+**Rationale.** One image works under any prefix; no rebuild or build arg. The
+`<base>` tag makes relative URLs resolve correctly from any path depth, which
+plain relative URLs alone would not. Keeping the prefix in the request (rather
+than requiring the proxy to strip it) makes redirects and logs unambiguous.
+
+**Consequences.**
+
+- `BASE_PATH` is strictly validated (unreserved URL characters only) and
+  invalid values are fatal, because it is embedded in HTML.
+- The proxy must forward the prefix unchanged.
+- Any future absolute URL in the frontend would break prefixed hosting; keep
+  URLs relative.
+- Same-origin hosting shares `localStorage` with Open WebUI; tracker keys are
+  namespaced (`costTracker.*`).
+
+---
+
+## D17. Open WebUI design language with Tailwind v4
+
+**Context.** The original UI used a custom dark theme with large cards. The
+tracker is used alongside Open WebUI and should feel like part of it. Open
+WebUI (Svelte 5 + Tailwind v4) now ships an admin Analytics page with an
+established look for exactly this kind of data.
+
+**Decision.** Restyle the dashboard after Open WebUI's Analytics page using
+Tailwind CSS v4 (`@tailwindcss/vite`) with Open WebUI's gray scale and font
+stack, class-based dark mode, and Open WebUI's `localStorage.theme` values.
+Keep ECharts, restyled to Open WebUI's chart look (thin lines, Tailwind-500
+palette, small tooltip), with an HTML legend. Remove the "top by cost" bar
+chart in favor of a cost-share column in the sortable table. Add the custom
+date range.
+
+**Rationale.** Tailwind lets Open WebUI's class patterns be reused nearly
+verbatim and kept in sync; it is a build-time dependency and emits ~4 KB of CSS
+(gzipped). ECharts keeps stacked areas, tooltips, and zoom for little code; a
+hand-rolled SVG chart (as Open WebUI uses) would save ~180 KB gzipped but
+require reimplementing those.
+
+**Consequences.**
+
+- Supersedes the "no CSS framework" note formerly in
+  [frontend.md](frontend.md).
+- Theme sharing with Open WebUI only works same-origin (D16).
+- No model/user avatars yet; Open WebUI's image endpoints need its auth and
+  origin (see open questions).
+- UI strings are English only; Open WebUI is localized.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -378,8 +437,7 @@ Tracked as potential future work; none are required for the MVP.
 3. **Pagination / caps for `groupBy=chat`.** `/api/usage` returns all breakdown
    rows. Add a `rows_limit` or pagination before chat-level grouping is used at
    scale.
-4. **Custom date range UI.** The `custom` preset type exists but the UI has no
-   date inputs yet.
+4. ~~**Custom date range UI.**~~ Done in D17.
 5. **Server-side series limit.** `MAX_SERIES` only folds the response; the
    query still returns all buckets. A SQL-side cap (or a second query for only
    the top keys) may be needed at high cardinality.
@@ -393,3 +451,8 @@ Tracked as potential future work; none are required for the MVP.
    binary would allow it.
 9. **Duplicate user names.** Time-series legends use row labels; two users
    with the same display name would be indistinguishable in the chart.
+10. **Avatars.** Open WebUI shows model and user images
+    (`/api/v1/models/model/profile/image`, `/api/v1/users/{id}/profile/image`).
+    Same-origin hosting could reuse them; needs Open WebUI's base URL and its
+    auth cookie.
+11. **i18n.** Open WebUI is localized; the tracker is English only.

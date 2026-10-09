@@ -1,21 +1,14 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import * as echarts from 'echarts/core';
-	import { BarChart, LineChart } from 'echarts/charts';
-	import {
-		DataZoomComponent,
-		GridComponent,
-		LegendComponent,
-		TooltipComponent
-	} from 'echarts/components';
+	import { LineChart } from 'echarts/charts';
+	import { DataZoomComponent, GridComponent, TooltipComponent } from 'echarts/components';
 	import { CanvasRenderer } from 'echarts/renderers';
 
 	echarts.use([
-		BarChart,
 		LineChart,
 		GridComponent,
 		TooltipComponent,
-		LegendComponent,
 		DataZoomComponent,
 		CanvasRenderer
 	]);
@@ -23,14 +16,14 @@
 	let { option, height = '360px' }: { option: any; height?: string } = $props();
 
 	let el: HTMLDivElement;
-	let chart: ReturnType<typeof echarts.init> | undefined;
+	let chart: ReturnType<typeof echarts.init> | undefined = $state();
 
 	onMount(() => {
 		chart = echarts.init(el, undefined, { renderer: 'canvas' });
-		const onResize = () => chart?.resize();
-		window.addEventListener('resize', onResize);
+		const observer = new ResizeObserver(() => chart?.resize());
+		observer.observe(el);
 		return () => {
-			window.removeEventListener('resize', onResize);
+			observer.disconnect();
 			chart?.dispose();
 		};
 	});
@@ -42,10 +35,4 @@
 	});
 </script>
 
-<div class="chart" style="height:{height}" bind:this={el}></div>
-
-<style>
-	.chart {
-		width: 100%;
-	}
-</style>
+<div class="w-full" style="height:{height}" bind:this={el}></div>
