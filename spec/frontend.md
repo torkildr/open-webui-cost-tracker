@@ -69,18 +69,21 @@ web/
         ├── api.ts          # typed fetch client
         ├── format.ts       # currency/token/bucket-label formatting
         ├── route.ts        # URL <-> view state
+        ├── timerange.ts    # Grafana-style range expressions, quick ranges
         ├── timeline.ts     # all time buckets in a range
         ├── *.test.ts       # Vitest unit tests
         ├── theme.svelte.ts # reactive theme + chart colors
         ├── Chart.svelte    # ECharts wrapper
+        ├── TimePicker.svelte # Grafana-style time range picker
+        ├── Calendar.svelte # month range calendar for the picker
         └── ChatDistribution.svelte # "Per chat" view
 ```
 
 Page structure, top to bottom:
 
-1. Header: "Cost" title (`text-xl`); controls for period (`Last 24 hours` …
-   `Last 90 days`, `Custom range` with two date inputs) and metric; a small
-   spinner while loading. Below it, view tabs (`Models`, `Users`, `Days`,
+1. Header: "Cost" title (`text-xl`); the time picker (see
+   [Time picker](#time-picker)) and the metric select; a small spinner while
+   loading. Below it, view tabs (`Models`, `Users`, `Days`,
    `Chats`) in Open WebUI's workspace tab style. Tabs are links to the view's
    route (so they open in a new tab, or can be copied); a plain click
    switches in place and resets the sort.
@@ -109,8 +112,8 @@ Svelte 5 runes throughout.
 
 | State                      | Purpose                                                        |
 | -------------------------- | -------------------------------------------------------------- |
-| `period`                   | `24h \| 7d \| 30d \| 90d \| custom`.                           |
-| `customStart`, `customEnd` | `YYYY-MM-DD` local dates for `custom`, inclusive.              |
+| `timeRange`                | `{ from, to }` range expressions; default `now-30d` to `now`.  |
+| `refreshTick`              | Bumped by the refresh button to re-resolve and reload.         |
 | `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). |
 | `metric`                   | `cost \| tokens`; client-side except in the `chat` view.      |
 | `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
@@ -119,7 +122,7 @@ Svelte 5 runes throughout.
 
 Behavior:
 
-- One `$effect` reloads whenever `period`, the custom dates, `view` (or
+- One `$effect` reloads whenever `timeRange`, `refreshTick`, `view` (or
   `metric` in the `chat` view) change. Responses from superseded requests are
   discarded.
 - Until the new response arrives, the previous one is **not rendered** if it
@@ -129,13 +132,44 @@ Behavior:
 - `Chart.svelte` contains exceptions from `setOption`, and bucket-label
   formatting falls back to the raw label, because an exception inside a Svelte
   effect aborts the whole update batch (including URL sync).
-- Ranges are computed in the browser: presets are rolling windows ending now;
-  custom ranges span local midnight to 23:59:59 of the end date. Both are sent
-  as RFC 3339 instants.
+- Ranges are resolved in the browser when a request is made (so `now` moves
+  on every reload or refresh) and sent as RFC 3339 instants.
 - `tz` is the browser's IANA timezone, so day/hour buckets match the viewer's
   calendar.
 - The URL is the source of truth for all state except `selected` (see
   [Routing](#routing)).
+
+## Time picker
+
+Modelled on Grafana's. `lib/timerange.ts` holds the logic (unit tested);
+`TimePicker.svelte` and `Calendar.svelte` the UI.
+
+Range expressions, resolved in the browser's timezone:
+
+| Expression               | Meaning                                                          |
+| ------------------------ | ---------------------------------------------------------------- |
+| `now`                    | The current instant.                                             |
+| `now-7d`, `now+1h`       | Offsets in `s m h d w M y` (`M` = month); several may be chained. |
+| `now/d`, `now-1M/M`      | Round to the unit's start (`from`) or end (`to`); weeks start Monday. |
+| `2026-01-31`             | A local day: its start as `from`, its end as `to`.               |
+| `2026-01-31 12:00[:ss]`  | A local time (`T` also works); `HH:mm` as `to` means the minute's end. |
+
+`from` must resolve before `to`.
+
+- **Button** shows the range label: a quick range name, "Last N units" for
+  `now-N<unit>` to `now`, or formatted absolute dates. Next to it: move back
+  and forward by the range's length (forward is disabled when the range
+  reaches now), zoom out (doubles the range; `now-7d` becomes `now-14d`), and
+  refresh.
+- Moving keeps whole-day ranges on whole days; a range that moves into the
+  present becomes relative again (`now-<span>` to `now`).
+- **Panel**: absolute From/To inputs taking any expression, with inline
+  errors and Enter to apply; a calendar (two clicks pick a range of days);
+  "Recently used" (last 4 applied custom ranges, `localStorage`
+  `costTracker.recentRanges`); and searchable quick ranges (Last 6 hours …
+  Last 1 year, Today, Yesterday, This/Previous week, month and year, "so
+  far" variants). Footer shows the browser timezone. Escape or a click
+  outside closes it.
 
 ## Routing
 
@@ -152,16 +186,14 @@ Paths are relative to `<base href>`, so everything below sits under
 
 | Query                 | Meaning                                                   |
 | --------------------- | --------------------------------------------------------- |
-| `period=24h\|7d\|90d` | Preset range; omitted for the default `30d`.             |
-| `from`, `to`          | `YYYY-MM-DD` local dates; together they mean `custom` and take precedence over `period`. |
+| `from`, `to`          | Range expressions (below), both or neither; omitted for the default `now-30d`/`now`. |
 | `metric=tokens`       | Omitted for `cost`.                                       |
 | `sort`, `dir`         | Table sort; omitted when equal to the view's default. Ignored for `chats`. |
 
 Invalid values are ignored (defaults apply). Behavior:
 
-- Changing view, period, or metric **pushes** a history entry; editing custom
-  dates or sorting **replaces** the current one, so Back steps through
-  meaningful states.
+- Changing view, range, or metric **pushes** a history entry; sorting
+  **replaces** the current one, so Back steps through meaningful states.
 - `popstate` re-applies the URL to state; the sync effect then finds the URL
   already matching and writes nothing, so Back/Forward never add entries.
 - On load at the root (or an unknown path) with no query, the last-used route
@@ -206,7 +238,7 @@ A thin ECharts wrapper:
   - Shift/Cmd/Ctrl+click adds or removes the series from the selection
     (starting a selection if none); removing the last one shows all;
   - unselected items are dimmed, and a "Show all" link clears the selection;
-  - selected names missing from the current data (e.g. after a period change)
+  - selected names missing from the current data (e.g. after a range change)
     are ignored, so a stale selection never empties the chart.
 - Axis labels: `M/D` (day) or hour (hourly), via `Intl.DateTimeFormat`.
 - Tooltip: date header, non-zero series sorted by value, total.

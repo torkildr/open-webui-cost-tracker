@@ -101,7 +101,7 @@ SSO/auth proxy; do not expose it directly to the internet without one.
 
 The dashboard itself uses paths per view (`/models`, `/users`, `/days`,
 `/chats`) with the range and sort in the query string, e.g.
-`/users?period=7d&sort=requests&dir=desc`, so views can be bookmarked and
+`/users?from=now-7d&to=now&sort=requests&dir=desc`, so views can be bookmarked and
 survive reload.
 
 Example:

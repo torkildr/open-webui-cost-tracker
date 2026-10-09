@@ -649,6 +649,32 @@ asserts this. Read replicas, which are read-only anyway, are unaffected.
 
 ---
 
+## D26. Grafana-style time ranges
+
+**Context.** The period select offered four presets and a custom pair of
+date inputs: no calendar-aligned ranges ("previous month"), no time of day,
+no quick way to step through history.
+
+**Decision.** Replace it with a Grafana-style picker and expressions
+(`now-7d`, `now/M`, absolute dates/times), stored as `from`/`to` in the URL.
+Implemented in-house (no date library): parsing, rounding, shifting and
+zooming are ~200 lines with unit tests. This is a breaking URL change:
+`period=` links are no longer understood (they fall back to the default
+range), superseding the range part of D19.
+
+**Rationale.** Grafana's model is familiar to the operators this tool is
+for, and relative expressions keep bookmarks meaningful ("last 7 days" stays
+relative). Resolving in the browser keeps the API unchanged (it still
+receives instants).
+
+**Consequences.**
+
+- Absolute times with seconds make long URLs (`2026-01-01+12%3A00%3A00`).
+- Ranges shorter than the server's hour buckets render as one bar.
+- Week start is fixed to Monday, not locale-dependent.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.

@@ -4,17 +4,16 @@
 // every URL here survives a reload.
 
 import type { GroupBy } from './api';
+import { defaultRange, resolve } from './timerange';
 
 export type View = GroupBy | 'chat';
-export type Period = '24h' | '7d' | '30d' | '90d' | 'custom';
 export type Metric = 'cost' | 'tokens';
 export type SortKey = 'label' | 'cost' | 'requests' | 'total_tokens' | 'users' | 'chats';
 export type SortDir = 'asc' | 'desc';
 
 export interface Route {
 	view: View;
-	period: Period;
-	/** YYYY-MM-DD, only for period 'custom'. */
+	/** Time range expressions (see timerange.ts), e.g. now-30d and now. */
 	from: string;
 	to: string;
 	metric: Metric;
@@ -30,9 +29,7 @@ export const slugs: Record<View, string> = {
 };
 
 const views = Object.fromEntries(Object.entries(slugs).map(([v, s]) => [s, v as View]));
-const periods: Period[] = ['24h', '7d', '30d', '90d'];
 const sortKeys: SortKey[] = ['label', 'cost', 'requests', 'total_tokens', 'users', 'chats'];
-const isDate = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 /** Dates read best newest-first; everything else by cost. */
 export function defaultSort(view: View): { sort: SortKey; dir: SortDir } {
@@ -55,11 +52,10 @@ export function parseRoute(
 	const view = views[rel.replace(/\/+$/, '')];
 	if (view) out.view = view;
 
+	// Both ends or neither; ordering is checked when the range is resolved.
 	const from = q.get('from');
 	const to = q.get('to');
-	const period = q.get('period') as Period | null;
-	if (isDate(from) && isDate(to)) Object.assign(out, { period: 'custom', from, to });
-	else if (period && periods.includes(period)) out.period = period;
+	if (from && to && resolve(from, 'from') && resolve(to, 'to')) Object.assign(out, { from, to });
 
 	if (q.get('metric') === 'tokens') out.metric = 'tokens';
 	const sort = q.get('sort') as SortKey | null;
@@ -72,11 +68,9 @@ export function parseRoute(
 /** Absolute URL for a route, under the current base path. */
 export function formatRoute(r: Route, baseURI: string = document.baseURI): string {
 	const q = new URLSearchParams();
-	if (r.period === 'custom') {
+	if (r.from !== defaultRange.from || r.to !== defaultRange.to) {
 		q.set('from', r.from);
 		q.set('to', r.to);
-	} else if (r.period !== '30d') {
-		q.set('period', r.period);
 	}
 	if (r.metric !== 'cost') q.set('metric', r.metric);
 	if (r.view !== 'chat') {

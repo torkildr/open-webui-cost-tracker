@@ -19,26 +19,19 @@
 	} from './lib/format';
 	import { otherColor, seriesColors, theme, type ChartTheme } from './lib/theme.svelte';
 	import { seriesKeyFor } from './lib/series';
+	import TimePicker from './lib/TimePicker.svelte';
+	import { defaultRange, resolveRange, type TimeRange } from './lib/timerange';
 	import { timeBuckets } from './lib/timeline';
 	import {
 		defaultSort,
 		formatRoute,
 		parseRoute,
 		type Metric,
-		type Period,
 		type Route,
 		type SortDir,
 		type SortKey,
 		type View
 	} from './lib/route';
-
-	const periods: { id: Period; label: string }[] = [
-		{ id: '24h', label: 'Last 24 hours' },
-		{ id: '7d', label: 'Last 7 days' },
-		{ id: '30d', label: 'Last 30 days' },
-		{ id: '90d', label: 'Last 90 days' },
-		{ id: 'custom', label: 'Custom range' }
-	];
 
 	// 'chat' is a distribution view, not a grouping: chats are never listed.
 	const groupOptions: { id: View; noun: string; title: string }[] = [
@@ -54,18 +47,13 @@
 	const storageKey = 'costTracker.lastRoute';
 	const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-	function isoDate(d: Date) {
-		const pad = (n: number) => String(n).padStart(2, '0');
-		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-	}
 
 	function complete(p: Partial<Route>): Route {
 		const view = p.view ?? 'model';
 		return {
 			view,
-			period: p.period ?? '30d',
-			from: p.from ?? isoDate(new Date(Date.now() - 30 * 86400_000)),
-			to: p.to ?? isoDate(new Date()),
+			from: p.from ?? defaultRange.from,
+			to: p.to ?? defaultRange.to,
 			metric: p.metric ?? 'cost',
 			...defaultSort(view),
 			...(p.sort && { sort: p.sort }),
@@ -87,9 +75,9 @@
 
 	const initial = initialRoute();
 	let view = $state<View>(initial.view);
-	let period = $state<Period>(initial.period);
-	let customStart = $state(initial.from);
-	let customEnd = $state(initial.to);
+	let timeRange = $state<TimeRange>({ from: initial.from, to: initial.to });
+	// Bumped by the refresh button to re-resolve relative ranges.
+	let refreshTick = $state(0);
 	let metric = $state<Metric>(initial.metric);
 	let sortKey = $state<SortKey>(initial.sort);
 	let sortDir = $state<SortDir>(initial.dir);
@@ -106,37 +94,27 @@
 	let data = $state<UsageResponse | null>(null);
 	let dist = $state<ChatDistributionResponse | null>(null);
 
-	function range(p: Period, start: string, end: string) {
-		if (p === 'custom') {
-			// Local calendar days, inclusive.
-			return {
-				from: new Date(`${start}T00:00:00`).toISOString(),
-				to: new Date(`${end}T23:59:59`).toISOString()
-			};
-		}
-		const hours = { '24h': 24, '7d': 168, '30d': 720, '90d': 2160 }[p];
-		const to = new Date();
-		return { from: new Date(to.getTime() - hours * 3600_000).toISOString(), to: to.toISOString() };
-	}
-
 	const route = $derived<Route>({
 		view,
-		period,
-		from: customStart,
-		to: customEnd,
+		from: timeRange.from,
+		to: timeRange.to,
 		metric,
 		sort: sortKey,
 		dir: sortDir
 	});
 
-	// Keep the URL in sync. Switching view, period, or metric adds a history
-	// entry; date edits and sorting replace it so Back stays useful.
+	// Keep the URL in sync. Switching view, range, or metric adds a history
+	// entry; sorting replaces it so Back stays useful.
 	let committed = initial;
 	$effect(() => {
 		const r = route;
 		const href = formatRoute(r);
 		if (href !== window.location.href) {
-			const push = r.view !== committed.view || r.period !== committed.period || r.metric !== committed.metric;
+			const push =
+				r.view !== committed.view ||
+				r.from !== committed.from ||
+				r.to !== committed.to ||
+				r.metric !== committed.metric;
 			history[push ? 'pushState' : 'replaceState'](null, '', href);
 		}
 		committed = r;
@@ -151,9 +129,7 @@
 	function applyRoute(r: Route) {
 		if (r.view !== view) selected = new Set();
 		view = r.view;
-		period = r.period;
-		customStart = r.from;
-		customEnd = r.to;
+		if (r.from !== timeRange.from || r.to !== timeRange.to) timeRange = { from: r.from, to: r.to };
 		metric = r.metric;
 		sortKey = r.sort;
 		sortDir = r.dir;
@@ -185,8 +161,17 @@
 	// in the chat view; elsewhere it, like sorting, is client-side.
 	let requestId = 0;
 	$effect(() => {
-		if (period === 'custom' && (!customStart || !customEnd || customEnd < customStart)) return;
-		const base = { ...range(period, customStart, customEnd), tz: timezone };
+		void refreshTick;
+		const resolved = resolveRange(timeRange);
+		if (!resolved.ok) {
+			error = 'Invalid time range';
+			return;
+		}
+		const base = {
+			from: resolved.range.from.toISOString(),
+			to: resolved.range.to.toISOString(),
+			tz: timezone
+		};
 		const id = ++requestId;
 		loading = true;
 		error = null;
@@ -375,7 +360,7 @@
 
 	const chartData = $derived(buildSeries(usage, metric, view as GroupBy));
 	// Ignore selected names that are absent from the current data (e.g. after a
-	// period change), so a stale selection never empties the chart.
+	// range change), so a stale selection never empties the chart.
 	const active = $derived(
 		new Set(chartData.series.map((s) => s.key).filter((k) => selected.has(k)))
 	);
@@ -447,26 +432,7 @@
 					<path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
 				</svg>
 			{/if}
-			{#if period === 'custom'}
-				<input
-					type="date"
-					bind:value={customStart}
-					max={customEnd || undefined}
-					class="w-fit rounded-sm px-2 text-xs bg-transparent outline-none"
-				/>
-				<span class="text-xs text-gray-400">–</span>
-				<input
-					type="date"
-					bind:value={customEnd}
-					min={customStart || undefined}
-					class="w-fit rounded-sm px-2 text-xs bg-transparent outline-none"
-				/>
-			{/if}
-			<select bind:value={period} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
-				{#each periods as p (p.id)}
-					<option value={p.id}>{p.label}</option>
-				{/each}
-			</select>
+			<TimePicker value={timeRange} onchange={(r) => (timeRange = r)} onrefresh={() => refreshTick++} />
 			<select bind:value={metric} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
 				<option value="cost">Cost</option>
 				<option value="tokens">Tokens</option>

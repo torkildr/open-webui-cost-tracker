@@ -7,9 +7,8 @@ const parse = (path: string) => parseRoute(loc(path), BASE);
 
 const route = (r: Partial<Route> = {}): Route => ({
 	view: 'model',
-	period: '30d',
-	from: '2026-09-01',
-	to: '2026-09-30',
+	from: 'now-30d',
+	to: 'now',
 	metric: 'cost',
 	...defaultSort(r.view ?? 'model'),
 	...r
@@ -33,31 +32,32 @@ describe('parseRoute', () => {
 		expect(parseRoute(new URL('http://h.test/users'), 'http://h.test/').view).toBe('user');
 	});
 
-	it('reads period, metric and sort', () => {
-		expect(parse('/cost/users?period=7d&metric=tokens&sort=requests&dir=asc')).toEqual({
+	it('reads range, metric and sort', () => {
+		expect(parse('/cost/users?from=now-7d&to=now&metric=tokens&sort=requests&dir=asc')).toEqual({
 			view: 'user',
-			period: '7d',
+			from: 'now-7d',
+			to: 'now',
 			metric: 'tokens',
 			sort: 'requests',
 			dir: 'asc'
 		});
 	});
 
-	it('treats from/to as a custom range taking precedence over period', () => {
-		expect(parse('/cost/days?period=7d&from=2026-09-01&to=2026-09-15')).toEqual({
+	it('accepts absolute and rounded expressions', () => {
+		expect(parse('/cost/days?from=2026-09-01&to=2026-09-15+12%3A00')).toEqual({
 			view: 'day',
-			period: 'custom',
 			from: '2026-09-01',
-			to: '2026-09-15'
+			to: '2026-09-15 12:00'
 		});
+		expect(parse('/cost/days?from=now-1M%2FM&to=now-1M%2FM')).toMatchObject({ from: 'now-1M/M', to: 'now-1M/M' });
 	});
 
 	it('ignores invalid values', () => {
-		expect(parse('/cost/models?period=1y&metric=bytes&sort=name&dir=up&from=2026-9-1&to=x')).toEqual({
+		expect(parse('/cost/models?period=1y&metric=bytes&sort=name&dir=up&from=2026-9-1&to=now')).toEqual({
 			view: 'model'
 		});
-		// One date alone is not a range.
-		expect(parse('/cost/models?from=2026-09-01').period).toBeUndefined();
+		// One end alone is not a range.
+		expect(parse('/cost/models?from=2026-09-01').from).toBeUndefined();
 	});
 });
 
@@ -68,10 +68,10 @@ describe('formatRoute', () => {
 	});
 
 	it('writes non-default values', () => {
-		expect(formatRoute(route({ view: 'user', period: '24h', metric: 'tokens', sort: 'chats', dir: 'asc' }), BASE)).toBe(
-			'http://host.test/cost/users?period=24h&metric=tokens&sort=chats&dir=asc'
+		expect(formatRoute(route({ view: 'user', from: 'now-24h', metric: 'tokens', sort: 'chats', dir: 'asc' }), BASE)).toBe(
+			'http://host.test/cost/users?from=now-24h&to=now&metric=tokens&sort=chats&dir=asc'
 		);
-		expect(formatRoute(route({ view: 'chat', period: 'custom' }), BASE)).toBe(
+		expect(formatRoute(route({ view: 'chat', from: '2026-09-01', to: '2026-09-30' }), BASE)).toBe(
 			'http://host.test/cost/chats?from=2026-09-01&to=2026-09-30'
 		);
 	});
@@ -91,16 +91,15 @@ describe('formatRoute', () => {
 	it('round-trips through parseRoute', () => {
 		const cases: Partial<Route>[] = [
 			{},
-			{ view: 'user', period: '7d' },
-			{ view: 'day', period: 'custom', from: '2026-01-01', to: '2026-01-31', metric: 'tokens' },
+			{ view: 'user', from: 'now-7d' },
+			{ view: 'day', from: '2026-01-01', to: '2026-01-31 12:00:00', metric: 'tokens' },
 			{ view: 'model', sort: 'label', dir: 'asc' },
-			{ view: 'chat', period: '90d', metric: 'tokens' }
+			{ view: 'chat', from: 'now/w', to: 'now/w', metric: 'tokens' }
 		];
 		for (const c of cases) {
 			const r = route(c);
 			const back = parseRoute(new URL(formatRoute(r, BASE)), BASE);
 			const merged = { ...route({ view: back.view }), ...back };
-			if (r.period !== 'custom') Object.assign(merged, { from: r.from, to: r.to });
 			if (r.view === 'chat') Object.assign(merged, { sort: r.sort, dir: r.dir });
 			expect(merged).toEqual(r);
 		}
