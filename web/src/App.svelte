@@ -41,11 +41,11 @@
 	];
 
 	// 'chat' is a distribution view, not a grouping: chats are never listed.
-	const groupOptions: { id: View; label: string; noun: string; title: string }[] = [
-		{ id: 'model', label: 'By model', noun: 'Model', title: 'Models' },
-		{ id: 'user', label: 'By user', noun: 'User', title: 'Users' },
-		{ id: 'day', label: 'By day', noun: 'Date', title: 'Days' },
-		{ id: 'chat', label: 'Per chat', noun: 'Chat', title: 'Chats' }
+	const groupOptions: { id: View; noun: string; title: string }[] = [
+		{ id: 'model', noun: 'Model', title: 'Models' },
+		{ id: 'user', noun: 'User', title: 'Users' },
+		{ id: 'day', noun: 'Date', title: 'Days' },
+		{ id: 'chat', noun: 'Chat', title: 'Chats' }
 	];
 
 	// Last-used route (relative to the base path), resumed when landing on the
@@ -169,6 +169,16 @@
 	function onViewChange() {
 		({ sort: sortKey, dir: sortDir } = defaultSort(view));
 		selected = new Set();
+	}
+
+	// Tabs are real links (new tab, copy link); a plain click switches in place.
+	const tabHref = (id: View) => formatRoute({ ...route, view: id, ...defaultSort(id) });
+	function openTab(id: View, e: MouseEvent) {
+		if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+		e.preventDefault();
+		if (id === view) return;
+		view = id;
+		onViewChange();
 	}
 
 	// Reload whenever the query inputs change. Metric only affects the request
@@ -428,8 +438,8 @@
 {/snippet}
 
 <main class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6">
-	<div class="flex items-center justify-between mb-2 gap-2">
-		<h2 class="text-sm font-medium text-gray-900 dark:text-white shrink-0">Cost</h2>
+	<div class="flex items-center justify-between gap-2">
+		<h1 class="text-xl font-medium text-gray-900 dark:text-white shrink-0">Cost</h1>
 		<div class="flex items-center gap-1 flex-wrap justify-end min-w-0">
 			{#if loading}
 				<svg class="size-3.5 animate-spin text-gray-400 mr-1" viewBox="0 0 24 24" fill="none" aria-label="Loading">
@@ -457,17 +467,26 @@
 					<option value={p.id}>{p.label}</option>
 				{/each}
 			</select>
-			<select bind:value={view} onchange={onViewChange} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
-				{#each groupOptions as o (o.id)}
-					<option value={o.id}>{o.label}</option>
-				{/each}
-			</select>
 			<select bind:value={metric} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
 				<option value="cost">Cost</option>
 				<option value="tokens">Tokens</option>
 			</select>
 		</div>
 	</div>
+
+	<!-- Open WebUI's workspace tab style. -->
+	<nav class="flex gap-1 -mx-1.5 mt-1 mb-3 scrollbar-hidden overflow-x-auto text-sm font-medium" aria-label="Views">
+		{#each groupOptions as o (o.id)}
+			<a
+				href={tabHref(o.id)}
+				class="min-w-fit p-1.5 transition {view === o.id
+					? 'text-gray-900 dark:text-white'
+					: 'text-gray-300 dark:text-gray-600 hover:text-gray-700 dark:hover:text-white'}"
+				aria-current={view === o.id ? 'page' : undefined}
+				onclick={(e) => openTab(o.id, e)}>{o.title}</a
+			>
+		{/each}
+	</nav>
 
 	{#if error}
 		<div class="mb-3 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400">

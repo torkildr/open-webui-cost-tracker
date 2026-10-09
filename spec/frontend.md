@@ -78,9 +78,12 @@ web/
 
 Page structure, top to bottom:
 
-1. Header: "Cost" title; controls for period (`Last 24 hours` … `Last 90
-   days`, `Custom range` with two date inputs), view (`By model`, `By user`,
-   `By day`, `Per chat`), and metric; a small spinner while loading.
+1. Header: "Cost" title (`text-xl`); controls for period (`Last 24 hours` …
+   `Last 90 days`, `Custom range` with two date inputs) and metric; a small
+   spinner while loading. Below it, view tabs (`Models`, `Users`, `Days`,
+   `Chats`) in Open WebUI's workspace tab style. Tabs are links to the view's
+   route (so they open in a new tab, or can be copied); a plain click
+   switches in place and resets the sort.
 2. Total cost, then the inline stats row: requests, tokens (input/output in
    the tooltip), users, chats, cost per request.
 3. Grouped views: time-series chart with a clickable HTML legend, then the
