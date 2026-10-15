@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"path"
+	"strings"
 	"time"
 )
 
@@ -15,18 +17,28 @@ func (s *Server) user(r *http.Request) string {
 	return r.Header.Get(s.cfg.AuthHeader)
 }
 
+// authExempt reports whether a path may be served without an identity: the
+// health probe and the public Open WebUI integration assets. Neither reveals
+// anything sensitive (up/down; an inert script). Unclean paths are not exempt,
+// so a crafted traversal path cannot match a public prefix before the mux
+// normalizes (and redirects) it.
+func (s *Server) authExempt(p string) bool {
+	if p != path.Clean(p) {
+		return false
+	}
+	return p == s.cfg.BasePath+"/api/health" ||
+		strings.HasPrefix(p, s.cfg.BasePath+integrationPath)
+}
+
 // authHeader enforces the presence of the upstream auth proxy header, except
-// for the health endpoint. When no header is configured the middleware is a
+// for the exempt paths above. When no header is configured the middleware is a
 // no-op (rely on network isolation).
 func (s *Server) authHeader(next http.Handler) http.Handler {
 	if s.cfg.AuthHeader == "" {
 		return next
 	}
-	health := s.cfg.BasePath + "/api/health"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Health is exempt so container/proxy probes work without the
-		// identity header; it reveals nothing beyond up/down.
-		if s.user(r) == "" && s.cfg.AuthHeaderRequired && r.URL.Path != health {
+		if s.user(r) == "" && s.cfg.AuthHeaderRequired && !s.authExempt(r.URL.Path) {
 			writeError(w, http.StatusUnauthorized, "missing auth header "+s.cfg.AuthHeader)
 			return
 		}

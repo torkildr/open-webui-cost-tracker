@@ -7,6 +7,9 @@ web/node_modules/
 web/dist/*
 !web/dist/.gitkeep
 
+# Reference checkout of the Open WebUI project (not part of this repo)
+/open-webui/
+
 # Environment / secrets
 .env
 *.local

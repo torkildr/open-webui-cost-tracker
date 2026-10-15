@@ -58,8 +58,12 @@ func (s *Server) Handler() http.Handler {
 // spaHandler serves files from fsys, falling back to index.html for any path
 // that does not resolve to a file. The frontend is built with relative URLs;
 // index.html gets a <base href> for basePath so they resolve at any depth.
+//
+// Assets that reference basePathToken (e.g. the Open WebUI sidebar script) are
+// rendered once at startup; see internal/api/assets.go.
 func spaHandler(fsys fs.FS, basePath string) http.Handler {
 	fileServer := http.FileServerFS(fsys)
+	rendered := renderAssets(fsys, basePath)
 
 	index, err := fs.ReadFile(fsys, "index.html")
 	if err != nil {
@@ -72,6 +76,10 @@ func spaHandler(fsys fs.FS, basePath string) http.Handler {
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/")
+		if body, ok := rendered[p]; ok {
+			serveRendered(w, p, body)
+			return
+		}
 		if p != "" && p != "index.html" {
 			if st, err := fs.Stat(fsys, p); err == nil && !st.IsDir() {
 				if strings.HasPrefix(p, "assets/") {

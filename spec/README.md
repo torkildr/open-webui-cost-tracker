@@ -11,6 +11,7 @@ bug: update whichever is wrong as part of the change.
 | [api.md](api.md)                   | HTTP endpoints, parameters, response schemas, errors.          |
 | [frontend.md](frontend.md)         | Dashboard structure, charting, state management.               |
 | [configuration.md](configuration.md) | Environment variables and the auth model.                    |
+| [integration.md](integration.md)   | Adding the tracker link to Open WebUI's sidebar.              |
 | [decisions.md](decisions.md)       | Decision log: choices, rationale, consequences, open items.    |
 
 ## One-paragraph summary

@@ -123,7 +123,9 @@ validate JWTs, sessions, or passwords.
 Given `AUTH_HEADER=X-Auth-Request-Email`:
 
 1. The proxy authenticates the user and adds the header to the upstream
-   request. `GET /api/health` is exempt so probes need no identity.
+   request. `GET /api/health` (probes) and the public integration assets
+   `GET {BASE_PATH}/owui/*` (inert static JS; see
+   [integration.md](integration.md)) are exempt.
 2. The tracker requires the header to be present (`401` otherwise, when
    `AUTH_HEADER_REQUIRED=true`).
 3. The identity is included in the access log line for every request.

@@ -24,6 +24,7 @@ for behavior and design intent.
 | Endpoints, params, JSON shapes                | [spec/api.md](spec/api.md)                              |
 | Dashboard, charts, client state               | [spec/frontend.md](spec/frontend.md)                    |
 | Environment variables, auth                   | [spec/configuration.md](spec/configuration.md)          |
+| Open WebUI sidebar link / `loader.js`         | [spec/integration.md](spec/integration.md)              |
 | "Why is it like this?"                        | [spec/decisions.md](spec/decisions.md)                  |
 
 ## Keeping docs up to date (required)

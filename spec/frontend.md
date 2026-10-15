@@ -59,6 +59,7 @@ web/
 ├── vite.config.ts      # Tailwind + Svelte plugins, base, dev proxy
 ├── svelte.config.js    # vitePreprocess
 ├── tsconfig.json
+├── public/owui/link.js # Open WebUI sidebar script (__BASE_PATH__ rendered by Go; not part of the app)
 ├── dist/               # build output (embedded by Go; .gitkeep placeholder)
 └── src/
     ├── main.ts         # mount(App, { target: #app })

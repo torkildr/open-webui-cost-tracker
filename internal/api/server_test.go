@@ -18,10 +18,14 @@ const indexHTML = `<!doctype html><html><head><title>t</title></head><body></bod
 
 func webFS() fstest.MapFS {
 	return fstest.MapFS{
-		"index.html":         {Data: []byte(indexHTML)},
-		"assets/app-abc.js":  {Data: []byte("console.log(1)")},
-		"favicon.svg":        {Data: []byte("<svg/>")},
-		"assets/sub/x.css":   {Data: []byte("a{}")},
+		"index.html":        {Data: []byte(indexHTML)},
+		"assets/app-abc.js": {Data: []byte("console.log(1)")},
+		"favicon.svg":       {Data: []byte("<svg/>")},
+		"assets/sub/x.css":  {Data: []byte("a{}")},
+		// Rendered: text asset referencing BASE_PATH.
+		"owui/link.js": {Data: []byte(`const BASE = '__BASE_PATH__';`)},
+		// Not rendered: under assets/, even though it carries the token.
+		"assets/token.js": {Data: []byte(`const BASE = '__BASE_PATH__';`)},
 	}
 }
 
@@ -81,6 +85,40 @@ func TestSPAServesFilesWithCaching(t *testing.T) {
 	}
 	if cc := rec.Header().Get("Cache-Control"); cc != "" {
 		t.Errorf("non-asset Cache-Control = %q, want none", cc)
+	}
+}
+
+func TestSPARendersBasePathTokenInAssets(t *testing.T) {
+	for _, base := range []string{"", "/cost", "/a/b"} {
+		h := newTestServer(config.Config{BasePath: base})
+		rec := get(t, h, base+"/owui/link.js")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("base %q GET /owui/link.js: status %d", base, rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+			t.Errorf("base %q: Content-Type %q, want javascript", base, ct)
+		}
+		if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("base %q: Cache-Control %q, want no-cache", base, cc)
+		}
+		body := rec.Body.String()
+		if strings.Contains(body, "__BASE_PATH__") {
+			t.Errorf("base %q: __BASE_PATH__ was not replaced", base)
+		}
+		if want := `const BASE = '` + base + `/';`; !strings.Contains(body, want) {
+			t.Errorf("base %q: body lacks %q", base, want)
+		}
+	}
+}
+
+func TestSPALeavesHashedAssetsUntouched(t *testing.T) {
+	h := newTestServer(config.Config{BasePath: "/cost"})
+	rec := get(t, h, "/cost/assets/token.js")
+	if got, want := rec.Body.String(), `const BASE = '__BASE_PATH__';`; got != want {
+		t.Errorf("assets/token.js body = %q, want verbatim %q", got, want)
+	}
+	if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("assets/token.js Cache-Control = %q, want immutable", cc)
 	}
 }
 
@@ -162,6 +200,27 @@ func TestAuthHeader(t *testing.T) {
 	optional := newTestServer(config.Config{AuthHeader: "X-User", AuthHeaderRequired: false})
 	if rec := get(t, optional, "/api/meta"); rec.Code != http.StatusOK {
 		t.Errorf("optional header missing: %d, want 200", rec.Code)
+	}
+}
+
+func TestAuthHeaderExemptsPublicIntegrationAssets(t *testing.T) {
+	h := newTestServer(config.Config{BasePath: "/cost", AuthHeader: "X-User", AuthHeaderRequired: true})
+
+	// The Open WebUI integration script is public; see spec/integration.md.
+	if rec := get(t, h, "/cost/owui/link.js"); rec.Code != http.StatusOK {
+		t.Errorf("integration asset without header: %d, want 200", rec.Code)
+	}
+	// The dashboard and its assets are not.
+	if rec := get(t, h, "/cost/api/meta"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("api without header: %d, want 401", rec.Code)
+	}
+	if rec := get(t, h, "/cost/assets/app-abc.js"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("app asset without header: %d, want 401", rec.Code)
+	}
+	// A path that merely starts with the public prefix must not reach an
+	// authenticated endpoint.
+	if rec := get(t, h, "/cost/owui/../api/meta"); rec.Code == http.StatusOK {
+		t.Errorf("traversal served /api/meta without header: %d", rec.Code)
 	}
 }
 

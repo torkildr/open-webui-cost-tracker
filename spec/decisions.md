@@ -675,6 +675,53 @@ receives instants).
 
 ---
 
+## D27. Sidebar link injected via Open WebUI's loader.js
+
+**Context.** Users should be able to reach the dashboard from Open WebUI. The
+chat UI is a Svelte SPA served as a bare HTML shell, so the link cannot be added
+to the served HTML; it must be inserted into the rendered DOM. The tracker and
+Open WebUI share an origin (D16) behind one reverse proxy.
+
+**Decision.** Add a "Cost" entry to Open WebUI's sidebar from a script served by
+the tracker. The reverse proxy rewrites Open WebUI's `/static/loader.js` — which
+upstream ships empty as a customization hook — to `{BASE_PATH}/owui/link.js`. The
+script is an ordinary embedded static asset (`web/public/owui/link.js`); the
+existing static handler renders a generic `__BASE_PATH__` token
+(`internal/api/assets.go`) so it needs no bespoke route or per-file code. It
+inserts the entry after the pinned menu items (plus an icon-only variant in the
+collapsed rail), re-inserts it on DOM changes, and forces a full navigation with
+`rel="external"`. See [integration.md](integration.md).
+
+**Rationale.** Overriding `loader.js` needs no response-body rewriting (which
+stock Caddy cannot do), no Open WebUI image or source changes, and no extra
+service: Open WebUI already loads the file on every page. The tracker already
+serves the same origin, so the script is just one more static asset. Rendering
+the base path as a token keeps `BASE_PATH` configurable (D16) without a
+dedicated handler, and the token can be reused by any future asset. Inserting
+into the DOM client-side is the only option for an SPA whose shell contains no
+link target.
+
+**Consequences.**
+
+- Couples the tracker to Open WebUI's sidebar markup (`#sidebar`,
+  `#pinned-menu-items-list`, the collapsed rail's toggle button) and to
+  `/static/loader.js` remaining an empty override point; an upstream change may
+  require updating `web/public/owui/link.js`.
+- Assets using `__BASE_PATH__` are rendered once at startup and served
+  `no-cache`; Vite's content-hashed `assets/` tree is left untouched.
+- The integration assets are **public**: `{BASE_PATH}/owui/*` is exempt from the
+  `AUTH_HEADER` check (like `/api/health`), because the script is inert static
+  JS and a subresource should not depend on the SSO proxy forwarding headers.
+  This is a deliberate, narrow exception to D8 — the dashboard and API still
+  require the header.
+- Rejected alternatives: a Caddy response-body rewrite plugin (extra Caddy
+  build), having the tracker proxy Open WebUI's `GET /` (new runtime dependency
+  and failure mode), mounting a patched `index.html` (drifts on upgrade), and a
+  dedicated per-asset embed/handler/route (the original implementation — correct
+  but not reusable).
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -706,3 +753,6 @@ Tracked as potential future work; none are required for the MVP.
     buckets below a minimum chat count (k-anonymity style), see D18.
 13. **End-to-end tests and CI.** Playwright for routing/legend/view switching,
     and a CI workflow running `make image` and `make test` with Postgres.
+14. **Sidebar-injection coverage.** The `owui/link.js` DOM insertion (D27) is
+    manual only and tied to Open WebUI v0.12.2 selectors; there is no test that
+    fails when Open WebUI changes its sidebar.

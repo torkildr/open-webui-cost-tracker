@@ -225,7 +225,7 @@ Error bodies are always `{"error": "<message>"}`.
 | Status | Cause                                                        |
 | ------ | ------------------------------------------------------------ |
 | `400`  | Unparseable time, `to < from`, invalid `tz`, invalid `interval`. |
-| `401`  | Auth header configured and required but missing (see [configuration.md](configuration.md)). |
+| `401`  | Auth header configured and required but missing. Exempt: `/api/health` and `{BASE_PATH}/owui/*` (see [configuration.md](configuration.md)). |
 | `500`  | Database error, or query cancelled by `QUERY_TIMEOUT`.       |
 | `503`  | `/api/health` when the database ping fails.                  |
 
@@ -236,11 +236,20 @@ SPA:
 
 - Existing files are served as-is; `assets/*` (content-hashed by Vite) get
   `Cache-Control: public, max-age=31536000, immutable`.
+- Text assets containing the `__BASE_PATH__` token (e.g. the Open WebUI sidebar
+  script at `owui/link.js`) are rendered once at startup with the token replaced
+  by `BASE_PATH`, then served with `Cache-Control: no-cache`. Rendering is
+  generic (`internal/api/assets.go`); adding such an asset is just adding a file
+  under `web/public/`. `{BASE_PATH}/owui/*` is also exempt from `AUTH_HEADER`
+  (inert static JS; see [integration.md](integration.md)).
 - Everything else, including directories, returns `index.html` with
   `<base href="{BASE_PATH}/">` injected and `Cache-Control: no-cache`, so
   refreshes on any path work. The SPA routes on these paths client-side
   (`models`, `users`, `days`, `chats`; see
   [frontend.md](frontend.md#routing)).
 - If the binary was built without a frontend, these paths return `404`.
+
+The Open WebUI sidebar script is served by this mechanism, not by a dedicated
+route; see [integration.md](integration.md).
 
 The dashboard sends `tz` set to the browser's timezone.

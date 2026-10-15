@@ -110,6 +110,19 @@ Example:
 curl -s 'http://localhost:8080/api/usage?from=2026-09-01&to=2026-09-30&groupBy=model' | jq
 ```
 
+## Linking from Open WebUI
+
+Open WebUI loads `/static/loader.js` on every page and ships it empty as a
+customization hook. Point that path at the tracker
+(`GET {BASE_PATH}/owui/link.js`) in your reverse proxy and a **"Cost"** entry
+appears in Open WebUI's sidebar, built to match "New Chat" / "Search". The
+script is a normal static asset; see [`spec/integration.md`](spec/integration.md)
+for how it works and a Caddy example.
+
+| Endpoint          | Description                                                          |
+| ----------------- | ------------------------------------------------------------------- |
+| `GET /owui/link.js` | Sidebar-injection script for Open WebUI (served as `/static/loader.js`). |
+
 ## Development
 
 Everything runs in containers; only Docker or Podman (with compose) is needed.
