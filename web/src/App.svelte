@@ -516,19 +516,6 @@
 					<path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
 				</svg>
 			{/if}
-			{#if filtersUser}
-				<select
-					value={userFilter}
-					onchange={(e) => setUser(e.currentTarget.value)}
-					class="w-fit max-w-[12rem] truncate pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right"
-					aria-label="User"
-				>
-					<option value={allUsers}>All users</option>
-					{#each userOptions as u (u.id)}
-						<option value={u.id}>{u.label}</option>
-					{/each}
-				</select>
-			{/if}
 			<TimePicker value={timeRange} onchange={(r) => (timeRange = r)} onrefresh={() => refreshTick++} />
 			<select bind:value={metric} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
 				<option value="cost">Cost</option>
@@ -560,7 +547,31 @@
 	{#if totals && shown}
 		<div class="px-0.5 pb-4">
 			<div class="flex flex-wrap items-center gap-x-1.5 text-xs text-gray-500 dark:text-gray-400">
-				<span class="text-gray-700 dark:text-gray-300">{scopeLabel}</span>
+				{#if filtersUser}
+					<!-- The scope label is the user filter: a transparent native select
+					     over it opens the platform picker (a sheet on phones). -->
+					<label
+						class="relative -m-1 p-1 flex items-center gap-0.5 min-w-0 rounded-sm text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white focus-within:ring-1 focus-within:ring-gray-300 dark:focus-within:ring-gray-700 transition"
+					>
+						<span class="truncate max-w-[16rem]">{scopeLabel}</span>
+						<svg class="size-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+							<path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+						</svg>
+						<select
+							value={userFilter}
+							onchange={(e) => setUser(e.currentTarget.value)}
+							class="absolute inset-0 w-full cursor-pointer opacity-0"
+							aria-label="User"
+						>
+							<option value={allUsers}>All users</option>
+							{#each userOptions as u (u.id)}
+								<option value={u.id}>{u.label}</option>
+							{/each}
+						</select>
+					</label>
+				{:else}
+					<span class="text-gray-700 dark:text-gray-300">{scopeLabel}</span>
+				{/if}
 				{#if selection}
 					<span aria-hidden="true">›</span>
 					<span class="truncate max-w-[24rem] text-gray-700 dark:text-gray-300">{selectionLabel}</span>

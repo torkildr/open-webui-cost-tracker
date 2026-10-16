@@ -84,14 +84,13 @@ Page structure, top to bottom:
 
 1. Header: "Cost" title (`text-xl`), preceded by a back chevron when the
    page was opened from Open WebUI as a page (not inline in its iframe) and
-   `document.referrer` is same-origin outside the base path; the user filter (not in the `user`
-   view; see [User filter](#user-filter)), the time picker (see
-   [Time picker](#time-picker)) and the metric select; a small spinner while
+   `document.referrer` is same-origin outside the base path; the time picker
+   (see [Time picker](#time-picker)) and the metric select; a small spinner while
    loading. Below it, view tabs (`Models`, `Users`, `Days`,
    `Chats`) in Open WebUI's workspace tab style. Tabs are links to the view's
    route (so they open in a new tab, or can be copied); a plain click
    switches in place and resets the sort.
-2. Headline (see [Headline](#headline)): a scope line, the cost, then the
+2. Headline (see [Headline](#headline)): a scope line (the user filter), the cost, then the
    inline stats row: requests, tokens (input/output in the tooltip), users,
    chats, cost per request.
 3. Grouped views: time-series chart (no legend; series are identified by the
@@ -153,7 +152,8 @@ Behavior:
 The large cost always matches what the chart shows:
 
 - A scope line above it says whose usage it is: `All users`, `You` (the
-  caller), or the filtered user's name. With a table selection it continues
+  caller), or the filtered user's name. Outside the `user` view it is the
+  [user filter](#user-filter), with a chevron. With a table selection it continues
   `› GPT-4o and Claude Sonnet 4` (`A, B and N more` beyond two) and a
   "Show all" link.
 - With a selection, the cost is the sum of the selected rows (all rows folded
@@ -166,7 +166,9 @@ The large cost always matches what the chart shows:
 
 ## User filter
 
-A native select listing "All users", the caller ("Name (you)", from
+The headline's scope label, backed by a transparent native select laid over
+it, so a click opens the platform picker (a sheet on phones) and the label
+stays where the number it qualifies is. It lists "All users", the caller ("Name (you)", from
 `/api/me`), and the users with usage in the range (`/api/users`, reloaded
 with the range). The caller and the selected user stay listed when they have
 no usage in the range.
@@ -179,7 +181,7 @@ no usage in the range.
 - Applies to the `model`, `day` and `chat` views: requests carry `user`, and
   responses whose `range.user` differs from the current filter are not
   rendered. The `user` view ignores it (and hides the select), since it is
-  itself a per-user breakdown.
+  itself a per-user breakdown; there the scope label is plain text.
 - While a user is selected, the per-row and total "users" counts are hidden
   (always 1).
 - Kept in the URL (`user`), so it survives view switches and reloads.
