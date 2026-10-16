@@ -174,6 +174,7 @@ func TestBadRequestsDoNotReachStore(t *testing.T) {
 		"/api/usage?tz=Mars/Olympus",
 		"/api/usage?interval=week",
 		"/api/chat-distribution?metric=requests",
+		"/api/users?to=nonsense",
 	} {
 		if rec := get(t, h, p); rec.Code != http.StatusBadRequest {
 			t.Errorf("GET %s: %d, want 400 (%s)", p, rec.Code, rec.Body.String())

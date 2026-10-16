@@ -15,6 +15,12 @@ const route = (r: Partial<Route> = {}): Route => ({
 });
 
 describe('parseRoute', () => {
+	it('reads the user filter, ignoring blanks', () => {
+		expect(parse('/cost/models?user=u-1').user).toBe('u-1');
+		expect(parse('/cost/models?user=all').user).toBe('all');
+		expect(parse('/cost/models?user=+').user).toBeUndefined();
+	});
+
 	it('leaves view undefined at the root and on unknown paths', () => {
 		expect(parse('/cost/')).toEqual({});
 		expect(parse('/cost/nonsense')).toEqual({});
@@ -76,6 +82,11 @@ describe('formatRoute', () => {
 		);
 	});
 
+	it('writes the user filter only when set', () => {
+		expect(formatRoute(route({ user: 'u 1' }), BASE)).toBe('http://host.test/cost/models?user=u+1');
+		expect(formatRoute(route({ user: undefined }), BASE)).toBe('http://host.test/cost/models');
+	});
+
 	it('uses the per-view default sort', () => {
 		// cost desc is the default for models but not for days.
 		expect(formatRoute(route({ view: 'day', sort: 'cost', dir: 'desc' }), BASE)).toContain('sort=cost');
@@ -94,6 +105,8 @@ describe('formatRoute', () => {
 			{ view: 'user', from: 'now-7d' },
 			{ view: 'day', from: '2026-01-01', to: '2026-01-31 12:00:00', metric: 'tokens' },
 			{ view: 'model', sort: 'label', dir: 'asc' },
+			{ view: 'model', user: 'u-1' },
+			{ view: 'day', user: 'all' },
 			{ view: 'chat', from: 'now/w', to: 'now/w', metric: 'tokens' }
 		];
 		for (const c of cases) {

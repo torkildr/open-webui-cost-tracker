@@ -78,6 +78,18 @@ func ParseInterval(v string) (Interval, bool) {
 	}
 }
 
+// Filter selects the messages an aggregation covers.
+type Filter struct {
+	From, To int64 // epoch seconds, inclusive
+	// UserID limits results to one Open WebUI user; empty means all users.
+	UserID string
+}
+
+// args are the positional parameters $1-$3 of usageCTE, followed by extra.
+func (f Filter) args(extra ...any) []any {
+	return append([]any{f.From, f.To, f.UserID}, extra...)
+}
+
 type Totals struct {
 	Cost         float64 `json:"cost"`
 	InputTokens  int64   `json:"input_tokens"`
@@ -146,6 +158,7 @@ WITH u AS (
 		AND usage IS NOT NULL
 		AND created_at >= $1
 		AND created_at <= $2
+		AND ($3::text = '' OR user_id = $3)
 )
 `
 
@@ -153,7 +166,7 @@ WITH u AS (
 // back to input+output.
 const totalExpr = `CASE WHEN total_tokens > 0 THEN total_tokens ELSE input_tokens + output_tokens END`
 
-func (s *Store) Summary(ctx context.Context, from, to int64) (Totals, error) {
+func (s *Store) Summary(ctx context.Context, f Filter) (Totals, error) {
 	q := usageCTE + `
 SELECT
 	COALESCE(SUM(cost), 0)::float8,
@@ -167,7 +180,7 @@ SELECT
 FROM u`
 
 	var t Totals
-	err := s.pool.QueryRow(ctx, q, from, to).Scan(
+	err := s.pool.QueryRow(ctx, q, f.args()...).Scan(
 		&t.Cost, &t.InputTokens, &t.OutputTokens, &t.TotalTokens,
 		&t.Requests, &t.Users, &t.Chats, &t.UncostedRequests,
 	)
@@ -175,9 +188,9 @@ FROM u`
 }
 
 // Breakdown returns per-group aggregates for the requested dimension.
-func (s *Store) Breakdown(ctx context.Context, groupBy GroupBy, from, to int64, tz string) ([]GroupRow, error) {
+func (s *Store) Breakdown(ctx context.Context, groupBy GroupBy, f Filter, tz string) ([]GroupRow, error) {
 	var keyExpr, labelExpr, join string
-	args := []any{from, to}
+	args := f.args()
 
 	switch groupBy {
 	case ByModel:
@@ -188,10 +201,10 @@ func (s *Store) Breakdown(ctx context.Context, groupBy GroupBy, from, to int64, 
 		join = `LEFT JOIN model m ON m.id = u.model_id`
 	case ByUser:
 		keyExpr = `COALESCE(u.user_id, 'unknown')`
-		labelExpr = `COALESCE(NULLIF(usr.name, ''), usr.email, u.user_id, 'unknown')`
+		labelExpr = userLabel(`u.user_id, 'unknown'`)
 		join = `LEFT JOIN "user" usr ON usr.id = u.user_id`
 	case ByDay:
-		keyExpr = `to_char(to_timestamp(created_at) AT TIME ZONE $3, 'YYYY-MM-DD')`
+		keyExpr = `to_char(to_timestamp(created_at) AT TIME ZONE $4, 'YYYY-MM-DD')`
 		labelExpr = keyExpr
 		args = append(args, tz)
 	}
@@ -234,17 +247,17 @@ ORDER BY 3 DESC, 1 ASC`, keyExpr, labelExpr, qualifyTotal(totalExpr), join)
 
 // Timeseries returns cost/token buckets over time for the given grouping
 // (for ByDay, key == time).
-func (s *Store) Timeseries(ctx context.Context, groupBy GroupBy, interval Interval, from, to int64, tz string) ([]SeriesPoint, error) {
+func (s *Store) Timeseries(ctx context.Context, groupBy GroupBy, interval Interval, f Filter, tz string) ([]SeriesPoint, error) {
 	keyExpr := `COALESCE(model_id, 'unknown')`
 	if groupBy == ByUser {
 		keyExpr = `COALESCE(user_id, 'unknown')`
 	} else if groupBy == ByDay {
-		keyExpr = `to_char(to_timestamp(created_at) AT TIME ZONE $3, 'YYYY-MM-DD')`
+		keyExpr = `to_char(to_timestamp(created_at) AT TIME ZONE $4, 'YYYY-MM-DD')`
 	}
 
-	timeExpr := `to_char(to_timestamp(created_at) AT TIME ZONE $3, 'YYYY-MM-DD')`
+	timeExpr := `to_char(to_timestamp(created_at) AT TIME ZONE $4, 'YYYY-MM-DD')`
 	if interval == IntervalHour {
-		timeExpr = `to_char(date_trunc('hour', to_timestamp(created_at) AT TIME ZONE $3), 'YYYY-MM-DD"T"HH24:00')`
+		timeExpr = `to_char(date_trunc('hour', to_timestamp(created_at) AT TIME ZONE $4), 'YYYY-MM-DD"T"HH24:00')`
 	}
 
 	q := usageCTE + fmt.Sprintf(`
@@ -260,7 +273,7 @@ FROM u
 GROUP BY 1, 2
 ORDER BY 1 ASC`, timeExpr, keyExpr, totalExpr)
 
-	rows, err := s.pool.Query(ctx, q, from, to, tz)
+	rows, err := s.pool.Query(ctx, q, f.args(tz)...)
 	if err != nil {
 		return nil, err
 	}
@@ -303,6 +316,48 @@ ORDER BY model_id`
 			return nil, err
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// UserRef identifies an Open WebUI user with a display label.
+type UserRef struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+}
+
+// userLabel is the display name for "user" usr, falling back to the email and
+// then to idExpr (for users deleted from Open WebUI).
+func userLabel(idExpr string) string {
+	return `COALESCE(NULLIF(usr.name, ''), usr.email, ` + idExpr + `)`
+}
+
+// Users returns the users with usage in the range, for filter menus, ordered
+// by label.
+func (s *Store) Users(ctx context.Context, from, to int64) ([]UserRef, error) {
+	q := `
+SELECT DISTINCT cm.user_id, ` + userLabel("cm.user_id") + ` AS label
+FROM chat_message cm
+LEFT JOIN "user" usr ON usr.id = cm.user_id
+WHERE cm.role = 'assistant'
+	AND cm.usage IS NOT NULL
+	AND cm.user_id IS NOT NULL
+	AND cm.created_at >= $1
+	AND cm.created_at <= $2
+ORDER BY 2, 1`
+	rows, err := s.pool.Query(ctx, q, from, to)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]UserRef, 0)
+	for rows.Next() {
+		var u UserRef
+		if err := rows.Scan(&u.ID, &u.Label); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
 	}
 	return out, rows.Err()
 }

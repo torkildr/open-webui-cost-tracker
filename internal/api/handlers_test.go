@@ -116,3 +116,17 @@ func TestLimitSeries(t *testing.T) {
 		}
 	})
 }
+
+func TestRangeResponseEchoesUserFilter(t *testing.T) {
+	rng := rangeInfo{From: time.Unix(0, 0), To: time.Unix(60, 0), Timezone: "UTC"}
+	if _, ok := rangeResponse(rng)["user"]; ok {
+		t.Error("user present without a filter")
+	}
+	rng.User = "u-1"
+	if got := rangeResponse(rng)["user"]; got != "u-1" {
+		t.Errorf("user = %v, want u-1", got)
+	}
+	if f := rng.filter(); f.UserID != "u-1" || f.From != 0 || f.To != 60 {
+		t.Errorf("filter = %+v", f)
+	}
+}

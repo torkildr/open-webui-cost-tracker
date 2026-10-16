@@ -17,6 +17,12 @@ type rangeInfo struct {
 	From     time.Time
 	To       time.Time
 	Timezone string
+	// User is the `user` filter (an Open WebUI user id); empty means all.
+	User string
+}
+
+func (rng rangeInfo) filter() store.Filter {
+	return store.Filter{From: rng.From.Unix(), To: rng.To.Unix(), UserID: rng.User}
 }
 
 // parseTimeParam accepts a unix timestamp, an RFC3339 timestamp, or a plain
@@ -46,7 +52,8 @@ type errInvalid string
 
 func (e errInvalid) Error() string { return string(e) }
 
-// parseRange resolves the from/to/tz query parameters into a normalized range.
+// parseRange resolves the from/to/tz/user query parameters into a normalized
+// range.
 func (s *Server) parseRange(r *http.Request) (rangeInfo, error) {
 	q := r.URL.Query()
 	now := time.Now().UTC()
@@ -71,7 +78,7 @@ func (s *Server) parseRange(r *http.Request) (rangeInfo, error) {
 		return rangeInfo{}, errInvalid("invalid tz: " + tz)
 	}
 
-	return rangeInfo{From: from, To: to, Timezone: tz}, nil
+	return rangeInfo{From: from, To: to, Timezone: tz, User: strings.TrimSpace(q.Get("user"))}, nil
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -109,13 +116,27 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"models": models})
 }
 
+func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
+	rng, err := s.parseRange(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	users, err := s.store.Users(r.Context(), rng.From.Unix(), rng.To.Unix())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": users})
+}
+
 func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	rng, err := s.parseRange(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	totals, err := s.store.Summary(r.Context(), rng.From.Unix(), rng.To.Unix())
+	totals, err := s.store.Summary(r.Context(), rng.filter())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -152,20 +173,19 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	from, to := rng.From.Unix(), rng.To.Unix()
-
-	rows, err := s.store.Breakdown(r.Context(), groupBy, from, to, rng.Timezone)
+	f := rng.filter()
+	rows, err := s.store.Breakdown(r.Context(), groupBy, f, rng.Timezone)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	totals, err := s.store.Summary(r.Context(), from, to)
+	totals, err := s.store.Summary(r.Context(), f)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	points, err := s.store.Timeseries(r.Context(), groupBy, interval, from, to, rng.Timezone)
+	points, err := s.store.Timeseries(r.Context(), groupBy, interval, f, rng.Timezone)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -204,18 +224,18 @@ func (s *Server) handleChatDistribution(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	from, to := rng.From.Unix(), rng.To.Unix()
-	totals, err := s.store.Summary(r.Context(), from, to)
+	f := rng.filter()
+	totals, err := s.store.Summary(r.Context(), f)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	stats, err := s.store.ChatStats(r.Context(), metric, from, to)
+	stats, err := s.store.ChatStats(r.Context(), metric, f)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	buckets, err := s.store.ChatBuckets(r.Context(), metric, from, to)
+	buckets, err := s.store.ChatBuckets(r.Context(), metric, f)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -244,6 +264,9 @@ func rangeResponse(rng rangeInfo, extra ...string) map[string]any {
 		"from_unix": rng.From.Unix(),
 		"to_unix":   rng.To.Unix(),
 		"timezone":  rng.Timezone,
+	}
+	if rng.User != "" {
+		m["user"] = rng.User
 	}
 	for i := 0; i+1 < len(extra); i += 2 {
 		m[extra[i]] = extra[i+1]

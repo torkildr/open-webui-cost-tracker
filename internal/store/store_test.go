@@ -98,6 +98,7 @@ var (
 	janTo   = time.Date(2026, 1, 31, 23, 59, 59, 0, time.UTC).Unix()
 	marFrom = time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC).Unix()
 	marTo   = time.Date(2026, 3, 31, 23, 59, 59, 0, time.UTC).Unix()
+	jan     = Filter{From: janFrom, To: janTo}
 )
 
 func approx(t *testing.T, what string, got, want float64) {
@@ -123,7 +124,7 @@ func TestSessionsAreReadOnly(t *testing.T) {
 
 func TestSummary(t *testing.T) {
 	s := requireDB(t)
-	got, err := s.Summary(context.Background(), janFrom, janTo)
+	got, err := s.Summary(context.Background(), jan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +139,7 @@ func TestSummary(t *testing.T) {
 
 func TestBreakdownByModel(t *testing.T) {
 	s := requireDB(t)
-	rows, err := s.Breakdown(context.Background(), ByModel, janFrom, janTo, "UTC")
+	rows, err := s.Breakdown(context.Background(), ByModel, jan, "UTC")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestBreakdownByModel(t *testing.T) {
 
 func TestBreakdownByUserUsesNames(t *testing.T) {
 	s := requireDB(t)
-	rows, err := s.Breakdown(context.Background(), ByUser, janFrom, janTo, "UTC")
+	rows, err := s.Breakdown(context.Background(), ByUser, jan, "UTC")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +190,7 @@ func TestBreakdownByDayHonorsTimezone(t *testing.T) {
 	s := requireDB(t)
 	ctx := context.Background()
 
-	utc, err := s.Breakdown(ctx, ByDay, janFrom, janTo, "UTC")
+	utc, err := s.Breakdown(ctx, ByDay, jan, "UTC")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +198,7 @@ func TestBreakdownByDayHonorsTimezone(t *testing.T) {
 		t.Fatalf("UTC rows = %+v, want a single 2026-01-10 row", utc)
 	}
 
-	oslo, err := s.Breakdown(ctx, ByDay, janFrom, janTo, "Europe/Oslo")
+	oslo, err := s.Breakdown(ctx, ByDay, jan, "Europe/Oslo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +210,7 @@ func TestBreakdownByDayHonorsTimezone(t *testing.T) {
 
 func TestTimeseriesHourly(t *testing.T) {
 	s := requireDB(t)
-	pts, err := s.Timeseries(context.Background(), ByModel, IntervalHour, janFrom, janTo, "UTC")
+	pts, err := s.Timeseries(context.Background(), ByModel, IntervalHour, jan, "UTC")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,6 +237,76 @@ func TestModels(t *testing.T) {
 	}
 }
 
+func TestUsers(t *testing.T) {
+	s := requireDB(t)
+	got, err := s.Users(context.Background(), janFrom, janTo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ordered by label; Bob has an empty name.
+	want := []UserRef{{ID: "u-a", Label: "Alice"}, {ID: "u-b", Label: "bob@example.test"}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("Users = %+v, want %+v", got, want)
+	}
+}
+
+func TestUserFilter(t *testing.T) {
+	s := requireDB(t)
+	ctx := context.Background()
+	bob := Filter{From: janFrom, To: janTo, UserID: "u-b"}
+
+	// Bob: c2 (llama, no cost) and c3 (string cost, then 0.10 on NULL model).
+	got, err := s.Summary(ctx, bob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approx(t, "bob cost", got.Cost, 0.10)
+	if got.Requests != 3 || got.Users != 1 || got.Chats != 2 || got.UncostedRequests != 2 || got.TotalTokens != 445 {
+		t.Errorf("bob totals = %+v", got)
+	}
+
+	rows, err := s.Breakdown(ctx, ByModel, bob, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, len(rows))
+	for i, r := range rows {
+		keys[i] = r.Key
+	}
+	if want := "unknown,gpt-4o,llama3.1:8b"; strings.Join(keys, ",") != want {
+		t.Errorf("bob models = %v, want %s", keys, want)
+	}
+
+	pts, err := s.Timeseries(ctx, ByModel, IntervalHour, bob, "UTC")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pts) != 3 {
+		t.Errorf("bob points = %+v, want 3", pts)
+	}
+
+	st, err := s.ChatStats(ctx, ChatMetricCost, bob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Count != 2 {
+		t.Errorf("bob chats = %d, want 2", st.Count)
+	}
+	buckets, err := s.ChatBuckets(ctx, ChatMetricCost, bob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkBuckets(t, buckets, []bucketWant{{0, 0, 1}, {0.1, 0.2, 1}})
+
+	none, err := s.Summary(ctx, Filter{From: janFrom, To: janTo, UserID: "nobody"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if none.Requests != 0 {
+		t.Errorf("unknown user totals = %+v, want empty", none)
+	}
+}
+
 func TestModelImage(t *testing.T) {
 	s := requireDB(t)
 	ctx := context.Background()
@@ -254,7 +325,7 @@ func TestModelImage(t *testing.T) {
 func TestChatStats(t *testing.T) {
 	s := requireDB(t)
 	// Per-chat cost in January: c1 0.75, c2 0, c3 0.1, c4 2.05.
-	st, err := s.ChatStats(context.Background(), ChatMetricCost, janFrom, janTo)
+	st, err := s.ChatStats(context.Background(), ChatMetricCost, jan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +338,7 @@ func TestChatStats(t *testing.T) {
 	approx(t, "top 10% share", st.Top10Share, 2.05/2.9)
 	approx(t, "top 1% share", st.Top1Share, 2.05/2.9)
 
-	empty, err := s.ChatStats(context.Background(), ChatMetricCost, 0, 1)
+	empty, err := s.ChatStats(context.Background(), ChatMetricCost, Filter{From: 0, To: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +372,7 @@ func checkBuckets(t *testing.T, got []ChatBucket, want []bucketWant) {
 
 func TestChatBucketsCost(t *testing.T) {
 	s := requireDB(t)
-	got, err := s.ChatBuckets(context.Background(), ChatMetricCost, janFrom, janTo)
+	got, err := s.ChatBuckets(context.Background(), ChatMetricCost, jan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -322,7 +393,7 @@ func TestChatBucketsCost(t *testing.T) {
 
 func TestChatBucketsTokens(t *testing.T) {
 	s := requireDB(t)
-	got, err := s.ChatBuckets(context.Background(), ChatMetricTokens, janFrom, janTo)
+	got, err := s.ChatBuckets(context.Background(), ChatMetricTokens, jan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +411,7 @@ func TestChatBucketsTokens(t *testing.T) {
 
 func TestChatBucketsOpenEnds(t *testing.T) {
 	s := requireDB(t)
-	got, err := s.ChatBuckets(context.Background(), ChatMetricCost, marFrom, marTo)
+	got, err := s.ChatBuckets(context.Background(), ChatMetricCost, Filter{From: marFrom, To: marTo})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +426,7 @@ func TestChatBucketsOpenEnds(t *testing.T) {
 		t.Errorf("last bucket = %+v, want [1000, ∞) with 1 chat", last)
 	}
 
-	none, err := s.ChatBuckets(context.Background(), ChatMetricCost, 0, 1)
+	none, err := s.ChatBuckets(context.Background(), ChatMetricCost, Filter{From: 0, To: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

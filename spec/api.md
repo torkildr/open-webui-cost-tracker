@@ -13,6 +13,7 @@ are `GET` and read-only. Unknown `GET /api/*` paths return
 | `from`    | time   | `now - 30d`    | Inclusive lower bound.                                                |
 | `to`      | time   | `now`          | Inclusive upper bound.                                                |
 | `tz`      | string | `DEFAULT_TIMEZONE` | IANA zone used for day/hour buckets (validated with `time.LoadLocation`). |
+| `user`    | string | *(all)*        | Open WebUI user id. Restricts `summary`, `usage` and `chat-distribution` to that user's messages and is echoed as `range.user`. Unknown ids yield empty results. Ignored by `models` and `users`. |
 
 Time values accept:
 
@@ -66,6 +67,16 @@ range parameters (timezone is validated but not otherwise used).
 
 ```json
 { "models": ["gpt-4o", "claude-sonnet-4", "llama3.1:8b"] }
+```
+
+## `GET /api/users`
+
+Users with usage in the range, for the user filter, ordered by label. Labels
+follow the `user` grouping (`name` → `email` → id). Messages without a
+`user_id` are not listed.
+
+```json
+{ "users": [{ "id": "6f1c…", "label": "Alice" }, { "id": "a83e…", "label": "bob@example.com" }] }
 ```
 
 ## `GET /api/summary`

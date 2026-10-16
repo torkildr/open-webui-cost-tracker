@@ -73,6 +73,10 @@ CASE WHEN json_typeof(usage->'input_tokens') = 'number'
 -- has_cost:      whether cost is a JSON number (for uncosted_requests)
 ```
 
+The CTE takes `$1`/`$2` (range, epoch seconds) and `$3` (user id, `''` for
+all users) from `store.Filter`, so the user filter applies to every
+aggregation; query-specific parameters start at `$4`.
+
 Design notes:
 
 - `json_typeof(...) = 'number'` guards against non-numeric values (some

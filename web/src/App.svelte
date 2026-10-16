@@ -4,11 +4,13 @@
 	import {
 		fetchChatDistribution,
 		fetchUsage,
+		fetchUsers,
 		modelImageURL,
 		type ChatDistributionResponse,
 		type GroupBy,
 		type GroupRow,
-		type UsageResponse
+		type UsageResponse,
+		type UserRef
 	} from './lib/api';
 	import {
 		formatAxisCost,
@@ -23,6 +25,7 @@
 	import { defaultRange, resolveRange, type TimeRange } from './lib/timerange';
 	import { timeBuckets } from './lib/timeline';
 	import {
+		allUsers,
 		defaultSort,
 		formatRoute,
 		parseRoute,
@@ -57,7 +60,8 @@
 			metric: p.metric ?? 'cost',
 			...defaultSort(view),
 			...(p.sort && { sort: p.sort }),
-			...(p.dir && { dir: p.dir })
+			...(p.dir && { dir: p.dir }),
+			...(p.user && { user: p.user })
 		};
 	}
 
@@ -81,6 +85,10 @@
 	let metric = $state<Metric>(initial.metric);
 	let sortKey = $state<SortKey>(initial.sort);
 	let sortDir = $state<SortDir>(initial.dir);
+	// Route.user: undefined is the default (all users).
+	let userParam = $state<string | undefined>(initial.user);
+	// Users with usage in the range, for the filter menu.
+	let users = $state<UserRef[]>([]);
 
 	// Series keys selected via the table; empty means all are shown.
 	// Cleared when the view changes.
@@ -100,8 +108,19 @@
 		to: timeRange.to,
 		metric,
 		sort: sortKey,
-		dir: sortDir
+		dir: sortDir,
+		user: userParam
 	});
+
+	const defaultUser = allUsers;
+	const userFilter = $derived(userParam ?? defaultUser);
+	// The user view groups by user, so the filter does not apply there.
+	const filtersUser = $derived(view !== 'user');
+	// `user` request parameter for the current view; undefined for everyone.
+	const requestUser = $derived(filtersUser && userFilter !== allUsers ? userFilter : undefined);
+	function setUser(id: string) {
+		userParam = id === defaultUser ? undefined : id;
+	}
 
 	// Keep the URL in sync. Switching view, range, or metric adds a history
 	// entry; sorting replaces it so Back stays useful.
@@ -114,7 +133,8 @@
 				r.view !== committed.view ||
 				r.from !== committed.from ||
 				r.to !== committed.to ||
-				r.metric !== committed.metric;
+				r.metric !== committed.metric ||
+				r.user !== committed.user;
 			history[push ? 'pushState' : 'replaceState'](null, '', href);
 		}
 		committed = r;
@@ -133,6 +153,7 @@
 		metric = r.metric;
 		sortKey = r.sort;
 		sortDir = r.dir;
+		userParam = r.user;
 		committed = r;
 	}
 
@@ -170,7 +191,8 @@
 		const base = {
 			from: resolved.range.from.toISOString(),
 			to: resolved.range.to.toISOString(),
-			tz: timezone
+			tz: timezone,
+			user: requestUser
 		};
 		const id = ++requestId;
 		loading = true;
@@ -192,6 +214,29 @@
 			});
 	});
 
+	// Filter menu entries follow the range only.
+	let usersRequestId = 0;
+	$effect(() => {
+		void refreshTick;
+		const resolved = resolveRange(timeRange);
+		if (!resolved.ok) return;
+		const id = ++usersRequestId;
+		fetchUsers({ from: resolved.range.from.toISOString(), to: resolved.range.to.toISOString() })
+			.then((res) => {
+				if (id === usersRequestId) users = res.users;
+			})
+			.catch(() => {
+				/* the menu keeps its previous entries; the main request reports errors */
+			});
+	});
+
+	// The selected user stays selectable when it has no usage in the range.
+	const userOptions = $derived(
+		userFilter === allUsers || users.some((u) => u.id === userFilter)
+			? users
+			: [...users, { id: userFilter, label: userFilter }]
+	);
+
 	function toggleSort(key: SortKey) {
 		if (sortKey === key) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
 		else {
@@ -202,8 +247,12 @@
 
 	// The last response may still belong to the previous view while the next
 	// request is in flight; never render it against the new view.
-	const usage = $derived(view !== 'chat' && data?.range.groupBy === view ? data : null);
-	const chats = $derived(view === 'chat' && dist?.range.metric === metric ? dist : null);
+	const usage = $derived(
+		view !== 'chat' && data?.range.groupBy === view && data.range.user === requestUser ? data : null
+	);
+	const chats = $derived(
+		view === 'chat' && dist?.range.metric === metric && dist.range.user === requestUser ? dist : null
+	);
 
 	const rows = $derived.by(() => {
 		if (!usage) return [];
@@ -217,7 +266,8 @@
 	});
 
 	const group = $derived(groupOptions.find((g) => g.id === view)!);
-	const showUsers = $derived(view !== 'user');
+	// A single user's usage always has one user.
+	const showUsers = $derived(view !== 'user' && !requestUser);
 	const hourly = $derived(usage?.range.interval === 'hour');
 
 	const dayFormat = new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric' });
@@ -432,6 +482,19 @@
 					<path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
 				</svg>
 			{/if}
+			{#if filtersUser}
+				<select
+					value={userFilter}
+					onchange={(e) => setUser(e.currentTarget.value)}
+					class="w-fit max-w-[12rem] truncate pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right"
+					aria-label="User"
+				>
+					<option value={allUsers}>All users</option>
+					{#each userOptions as u (u.id)}
+						<option value={u.id}>{u.label}</option>
+					{/each}
+				</select>
+			{/if}
 			<TimePicker value={timeRange} onchange={(r) => (timeRange = r)} onrefresh={() => refreshTick++} />
 			<select bind:value={metric} class="w-fit pr-1 rounded-sm px-2 text-xs bg-transparent outline-none text-right">
 				<option value="cost">Cost</option>
@@ -472,7 +535,7 @@
 					'tokens',
 					`${formatInt(totals.input_tokens)} input · ${formatInt(totals.output_tokens)} output`
 				)}
-				{@render stat(formatInt(totals.users), 'users')}
+				{#if !requestUser}{@render stat(formatInt(totals.users), 'users')}{/if}
 				{@render stat(formatInt(totals.chats), 'chats')}
 				{@render stat(
 					formatCost(totals.requests ? totalCost / totals.requests : 0),

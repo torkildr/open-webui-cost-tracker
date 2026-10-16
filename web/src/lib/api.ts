@@ -41,6 +41,13 @@ export interface RangeInfo {
 	interval?: string;
 	groupBy?: string;
 	metric?: string;
+	/** Echo of the `user` filter; absent for all users. */
+	user?: string;
+}
+
+export interface UserRef {
+	id: string;
+	label: string;
 }
 
 export interface UsageResponse {
@@ -88,6 +95,8 @@ interface RangeQuery {
 	from: string;
 	to: string;
 	tz?: string;
+	/** Open WebUI user id; omitted for all users. */
+	user?: string;
 }
 
 export interface UsageQuery extends RangeQuery {
@@ -127,6 +136,10 @@ export function fetchUsage(q: UsageQuery): Promise<UsageResponse> {
 
 export function fetchChatDistribution(q: ChatDistributionQuery): Promise<ChatDistributionResponse> {
 	return getJSON('api/chat-distribution', { ...q });
+}
+
+export function fetchUsers(q: RangeQuery): Promise<{ users: UserRef[] }> {
+	return getJSON('api/users', { ...q });
 }
 
 /** Profile image from Open WebUI's model table; 404 when there is none. */

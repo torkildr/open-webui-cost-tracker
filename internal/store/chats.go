@@ -92,7 +92,7 @@ func chatValueExpr(m ChatMetric) string {
 	return `cost`
 }
 
-func (s *Store) ChatStats(ctx context.Context, metric ChatMetric, from, to int64) (ChatStats, error) {
+func (s *Store) ChatStats(ctx context.Context, metric ChatMetric, f Filter) (ChatStats, error) {
 	q := chatCTE + `,
 r AS (
 	SELECT v, row_number() OVER (ORDER BY v DESC) AS rn, COUNT(*) OVER () AS n
@@ -110,7 +110,7 @@ SELECT
 FROM r`
 
 	var st ChatStats
-	err := s.pool.QueryRow(ctx, q, from, to).Scan(
+	err := s.pool.QueryRow(ctx, q, f.args()...).Scan(
 		&st.Count, &st.Mean, &st.Median, &st.P90, &st.P99, &st.Max, &st.Top1Share, &st.Top10Share,
 	)
 	return st, err
@@ -119,7 +119,7 @@ FROM r`
 // ChatBuckets returns the histogram of chats over the metric. Interior empty
 // buckets are included so the histogram has no gaps; leading and trailing
 // empty buckets are trimmed.
-func (s *Store) ChatBuckets(ctx context.Context, metric ChatMetric, from, to int64) ([]ChatBucket, error) {
+func (s *Store) ChatBuckets(ctx context.Context, metric ChatMetric, f Filter) ([]ChatBucket, error) {
 	edges := costEdges
 	if metric == ChatMetricTokens {
 		edges = tokenEdges
@@ -137,13 +137,13 @@ SELECT
 	COALESCE(SUM(output_tokens), 0)::bigint,
 	COALESCE(SUM(total_tokens), 0)::bigint
 FROM (
-	SELECT c.*, CASE WHEN v <= 0 THEN -1 ELSE width_bucket(v, $3::float8[]) END AS b
+	SELECT c.*, CASE WHEN v <= 0 THEN -1 ELSE width_bucket(v, $4::float8[]) END AS b
 	FROM (SELECT c.*, ` + chatValueExpr(metric) + ` AS v FROM c) c
 ) x
 GROUP BY b
 ORDER BY b`
 
-	rows, err := s.pool.Query(ctx, q, from, to, edges)
+	rows, err := s.pool.Query(ctx, q, f.args(edges)...)
 	if err != nil {
 		return nil, err
 	}

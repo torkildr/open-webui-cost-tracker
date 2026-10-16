@@ -19,7 +19,15 @@ export interface Route {
 	metric: Metric;
 	sort: SortKey;
 	dir: SortDir;
+	/**
+	 * User filter: an Open WebUI user id, or `all`. Undefined means the
+	 * default and is omitted from the URL.
+	 */
+	user?: string;
 }
+
+/** Value of `Route.user` that explicitly selects every user. */
+export const allUsers = 'all';
 
 export const slugs: Record<View, string> = {
 	model: 'models',
@@ -62,6 +70,8 @@ export function parseRoute(
 	if (sort && sortKeys.includes(sort)) out.sort = sort;
 	const dir = q.get('dir');
 	if (dir === 'asc' || dir === 'desc') out.dir = dir;
+	const user = q.get('user')?.trim();
+	if (user) out.user = user;
 	return out;
 }
 
@@ -73,6 +83,7 @@ export function formatRoute(r: Route, baseURI: string = document.baseURI): strin
 		q.set('to', r.to);
 	}
 	if (r.metric !== 'cost') q.set('metric', r.metric);
+	if (r.user) q.set('user', r.user);
 	if (r.view !== 'chat') {
 		const d = defaultSort(r.view);
 		if (r.sort !== d.sort || r.dir !== d.dir) {

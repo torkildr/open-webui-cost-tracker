@@ -82,7 +82,8 @@ web/
 
 Page structure, top to bottom:
 
-1. Header: "Cost" title (`text-xl`); the time picker (see
+1. Header: "Cost" title (`text-xl`); the user filter (not in the `user`
+   view; see [User filter](#user-filter)), the time picker (see
    [Time picker](#time-picker)) and the metric select; a small spinner while
    loading. Below it, view tabs (`Models`, `Users`, `Days`,
    `Chats`) in Open WebUI's workspace tab style. Tabs are links to the view's
@@ -118,6 +119,8 @@ Svelte 5 runes throughout.
 | `refreshTick`              | Bumped by the refresh button to re-resolve and reload.         |
 | `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). |
 | `metric`                   | `cost \| tokens`; client-side except in the `chat` view.      |
+| `userParam`                | `Route.user`: a user id, `all`, or undefined for the default (all users). |
+| `users`                    | Users with usage in the range (`/api/users`), for the filter menu. |
 | `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
 | `selected`                 | Series keys selected via the table (empty = all shown); reset when `view` changes. Not in the URL. |
 | `loading`, `error`, `data` | Request state and last successful response.                    |
@@ -140,6 +143,20 @@ Behavior:
   calendar.
 - The URL is the source of truth for all state except `selected` (see
   [Routing](#routing)).
+
+## User filter
+
+A native select listing "All users" and the users with usage in the range
+(`/api/users`, reloaded with the range). The selected user stays listed (by
+id) when it has no usage in the range.
+
+- Applies to the `model`, `day` and `chat` views: requests carry `user`, and
+  responses whose `range.user` differs from the current filter are not
+  rendered. The `user` view ignores it (and hides the select), since it is
+  itself a per-user breakdown.
+- While a user is selected, the per-row and total "users" counts are hidden
+  (always 1).
+- Kept in the URL (`user`), so it survives view switches and reloads.
 
 ## Time picker
 
@@ -190,11 +207,12 @@ Paths are relative to `<base href>`, so everything below sits under
 | --------------------- | --------------------------------------------------------- |
 | `from`, `to`          | Range expressions (below), both or neither; omitted for the default `now-30d`/`now`. |
 | `metric=tokens`       | Omitted for `cost`.                                       |
+| `user`                | User filter: an Open WebUI user id, or `all`; omitted for the default. |
 | `sort`, `dir`         | Table sort; omitted when equal to the view's default. Ignored for `chats`. |
 
 Invalid values are ignored (defaults apply). Behavior:
 
-- Changing view, range, or metric **pushes** a history entry; sorting
+- Changing view, range, metric, or user filter **pushes** a history entry; sorting
   **replaces** the current one, so Back steps through meaningful states.
 - `popstate` re-applies the URL to state; the sync effect then finds the URL
   already matching and writes nothing, so Back/Forward never add entries.
@@ -262,11 +280,12 @@ A thin ECharts wrapper:
 
 ## API client (`lib/api.ts`)
 
-- Response types mirroring the Go structs, and `fetchUsage`.
+- Response types mirroring the Go structs, and one fetch function per endpoint.
 - Requests use the **relative** URL `api/usage`, resolved against
   `<base href>` so the app works under any `BASE_PATH`.
 - Throws `Error` with the backend's `error` field on non-2xx.
-- Only `/api/usage` is called today.
+- Calls `/api/usage`, `/api/chat-distribution` and `/api/users`; model images
+  load from `/api/model-image`.
 
 ## Build, base path & dev server
 
