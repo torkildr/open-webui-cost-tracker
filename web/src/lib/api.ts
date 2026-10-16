@@ -6,6 +6,8 @@ export interface Totals {
 	requests: number;
 	users: number;
 	chats: number;
+	/** Requests without a numeric usage.cost; counted as $0. */
+	uncosted_requests: number;
 }
 
 export interface GroupRow {

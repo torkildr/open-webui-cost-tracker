@@ -92,8 +92,9 @@ Page structure, top to bottom:
    the tooltip), users, chats, cost per request.
 3. Grouped views: time-series chart (no legend; series are identified by the
    table and the tooltip), then the breakdown table (`#`, name, cost, cost
-   share `%`, requests, tokens, users (not for `user`), chats), then a
-   footnote explaining that cost is provider-reported `usage.cost`. When the
+   share `%`, requests, tokens, users (not for `user`), chats). A footnote
+   appears only when some responses had no reported cost
+   (`totals.uncosted_requests > 0`), saying how many count as $0. When the
    chart has more than one series, each row shows its series' color dot (rows
    folded into `other` show Other's), and clicking a row focuses that series;
    rows of hidden series are dimmed. The dot is a button, for keyboard access.

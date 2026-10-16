@@ -86,6 +86,8 @@ type Totals struct {
 	Requests     int64   `json:"requests"`
 	Users        int64   `json:"users"`
 	Chats        int64   `json:"chats"`
+	// Requests whose usage has no numeric cost; they count as $0.
+	UncostedRequests int64 `json:"uncosted_requests"`
 }
 
 type GroupRow struct {
@@ -137,7 +139,8 @@ WITH u AS (
 			ELSE 0 END AS total_tokens,
 		CASE WHEN json_typeof(usage->'cost') = 'number'
 			THEN (usage->>'cost')::numeric
-			ELSE 0 END AS cost
+			ELSE 0 END AS cost,
+		json_typeof(usage->'cost') IS NOT DISTINCT FROM 'number' AS has_cost
 	FROM chat_message
 	WHERE role = 'assistant'
 		AND usage IS NOT NULL
@@ -159,13 +162,14 @@ SELECT
 	COALESCE(SUM(` + totalExpr + `), 0)::bigint,
 	COUNT(*)::bigint,
 	COUNT(DISTINCT user_id)::bigint,
-	COUNT(DISTINCT chat_id)::bigint
+	COUNT(DISTINCT chat_id)::bigint,
+	COUNT(*) FILTER (WHERE NOT has_cost)::bigint
 FROM u`
 
 	var t Totals
 	err := s.pool.QueryRow(ctx, q, from, to).Scan(
 		&t.Cost, &t.InputTokens, &t.OutputTokens, &t.TotalTokens,
-		&t.Requests, &t.Users, &t.Chats,
+		&t.Requests, &t.Users, &t.Chats, &t.UncostedRequests,
 	)
 	return t, err
 }

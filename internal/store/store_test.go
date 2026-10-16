@@ -127,9 +127,10 @@ func TestSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// String cost and missing cost count as 0; the December message is out of range.
+	// String cost and missing cost count as 0 (and as uncosted); the December
+	// message is out of range.
 	approx(t, "cost", got.Cost, 2.9)
-	want := Totals{Cost: got.Cost, InputTokens: 3430, OutputTokens: 872, TotalTokens: 4302, Requests: 7, Users: 2, Chats: 4}
+	want := Totals{Cost: got.Cost, InputTokens: 3430, OutputTokens: 872, TotalTokens: 4302, Requests: 7, Users: 2, Chats: 4, UncostedRequests: 2}
 	if got != want {
 		t.Errorf("Summary = %+v, want %+v", got, want)
 	}

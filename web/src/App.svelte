@@ -588,9 +588,12 @@
 			</div>
 		</div>
 
-		<div class="text-gray-500 text-xs mt-3 text-right">
-			ⓘ Cost is the provider-reported <code>usage.cost</code> in USD; responses without it count as $0.
-		</div>
+		{#if usage.totals.uncosted_requests > 0}
+			<div class="text-gray-500 text-xs mt-3 text-right">
+				ⓘ {formatInt(usage.totals.uncosted_requests)} of {formatInt(usage.totals.requests)} responses
+				had no reported cost (e.g. local models) and count as $0; their tokens are included.
+			</div>
+		{/if}
 	{/if}
 
 	{#if !totals && !error}

@@ -88,7 +88,8 @@ Range totals only.
     "total_tokens": 1469134,
     "requests": 890,
     "users": 42,
-    "chats": 300
+    "chats": 300,
+    "uncosted_requests": 12
   }
 }
 ```
@@ -153,6 +154,8 @@ Semantics:
   `YYYY-MM-DDTHH:00` for `interval=hour`.
 - `series_keys` is the ordered legend; it always matches the distinct `key`s in
   `timeseries` (including `other` when folding occurred).
+- `totals.uncosted_requests` counts requests whose `usage.cost` is missing or
+  not a number (they contribute `0` to `cost`).
 - `totals` counts distinct `users`/`chats` across the whole range; `rows[].users`
   and `rows[].chats` are distinct counts *within* each group.
 

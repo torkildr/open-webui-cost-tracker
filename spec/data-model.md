@@ -70,6 +70,7 @@ CASE WHEN json_typeof(usage->'input_tokens') = 'number'
 -- output_tokens: output_tokens -> completion_tokens -> 0
 -- total_tokens:  total_tokens -> 0
 -- cost:          cost -> 0
+-- has_cost:      whether cost is a JSON number (for uncosted_requests)
 ```
 
 Design notes:
@@ -87,7 +88,9 @@ Design notes:
 
 - Cost is whatever the upstream recorded in `usage.cost`, assumed USD.
 - If a message has no `cost`, it contributes `0` to cost but its tokens still
-  count. The UI shows cost only; it does not fabricate prices.
+  count. The UI shows cost only; it does not fabricate prices. Totals report
+  how many such messages there are (`uncosted_requests`) so the UI can say
+  when the cost is incomplete.
 - `is_byok` and `cost_details` are **not** used yet. They are candidates for
   future breakdowns (e.g. BYOK vs platform cost) — see
   [decisions.md](decisions.md#open-questions).
@@ -101,6 +104,7 @@ Design notes:
 | `output_tokens` | `SUM(output_tokens)`.                                                     |
 | `total_tokens`  | `SUM(resolved total_tokens)` (see above).                                 |
 | `cost`          | `SUM(cost)` in USD.                                                       |
+| `uncosted_requests` | Totals only: `COUNT(*)` of messages without a numeric `cost`.         |
 | `users`         | `COUNT(DISTINCT user_id)` within the group (or range, for totals).        |
 | `chats`         | `COUNT(DISTINCT chat_id)` within the group (or range, for totals).        |
 
