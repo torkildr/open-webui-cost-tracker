@@ -89,8 +89,9 @@ Page structure, top to bottom:
    `Chats`) in Open WebUI's workspace tab style. Tabs are links to the view's
    route (so they open in a new tab, or can be copied); a plain click
    switches in place and resets the sort.
-2. Total cost, then the inline stats row: requests, tokens (input/output in
-   the tooltip), users, chats, cost per request.
+2. Headline (see [Headline](#headline)): a scope line, the cost, then the
+   inline stats row: requests, tokens (input/output in the tooltip), users,
+   chats, cost per request.
 3. Grouped views: time-series chart (no legend; series are identified by the
    table and the tooltip), then the breakdown table (`#`, name, cost, cost
    share `%`, requests, tokens, users (not for `user`), chats). A footnote
@@ -144,6 +145,22 @@ Behavior:
   calendar.
 - The URL is the source of truth for all state except `selected` (see
   [Routing](#routing)).
+
+## Headline
+
+The large cost always matches what the chart shows:
+
+- A scope line above it says whose usage it is: `All users`, `You` (the
+  caller), or the filtered user's name. With a table selection it continues
+  `› GPT-4o and Claude Sonnet 4` (`A, B and N more` beyond two) and a
+  "Show all" link.
+- With a selection, the cost is the sum of the selected rows (all rows folded
+  into `other` when Other is selected), followed by its share of the range
+  total (`45.9% of $44.89`). Requests, tokens and cost per request are summed
+  likewise (`lib/series.ts` `sumRows`); users and chats are distinct counts,
+  so they are shown only when one row is selected.
+- The users count is hidden whenever it is trivially 1 (a user filter, or a
+  selected user in the `user` view).
 
 ## User filter
 
@@ -265,8 +282,8 @@ A thin ECharts wrapper:
     series again shows all;
   - Shift/Cmd/Ctrl+click adds or removes the series from the selection
     (starting a selection if none); removing the last one shows all;
-  - rows of unselected series are dimmed, and a "Show all" link next to the
-    chart title clears the selection;
+  - rows of unselected series are dimmed, and a "Show all" link in the
+    headline clears the selection;
   - selected names missing from the current data (e.g. after a range change)
     are ignored, so a stale selection never empties the chart.
 - Axis labels: `M/D` (day) or hour (hourly), via `Intl.DateTimeFormat`.

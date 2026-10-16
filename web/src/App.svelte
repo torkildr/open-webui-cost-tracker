@@ -21,7 +21,7 @@
 		formatTokens
 	} from './lib/format';
 	import { otherColor, seriesColors, theme, type ChartTheme } from './lib/theme.svelte';
-	import { seriesKeyFor } from './lib/series';
+	import { listNames, seriesKeyFor, sumRows } from './lib/series';
 	import TimePicker from './lib/TimePicker.svelte';
 	import { defaultRange, resolveRange, type TimeRange } from './lib/timerange';
 	import { timeBuckets } from './lib/timeline';
@@ -452,6 +452,26 @@
 	const noShiftSelect = (e: MouseEvent) => e.shiftKey && e.preventDefault();
 	const totals = $derived(view === 'chat' ? chats?.totals : usage?.totals);
 	const totalCost = $derived(totals?.cost ?? 0);
+
+	// Rows in the selected series; the headline shows their sum.
+	const selection = $derived.by(() => {
+		if (!active.size) return null;
+		const picked = rows.filter((r) => {
+			const s = rowSeries(r.key);
+			return s !== null && active.has(s.key);
+		});
+		return picked.length ? sumRows(picked) : null;
+	});
+	const selectionLabel = $derived(
+		listNames(chartData.series.filter((s) => active.has(s.key)).map((s) => s.name))
+	);
+	// Whose usage the headline covers.
+	const scopeLabel = $derived.by(() => {
+		if (!requestUser) return 'All users';
+		if (requestUser === me?.id) return 'You';
+		return users.find((u) => u.id === requestUser)?.label ?? requestUser;
+	});
+	const shown = $derived(selection ?? totals);
 </script>
 
 {#snippet sortHeader(key: SortKey, label: string, right = true)}
@@ -534,27 +554,44 @@
 		</div>
 	{/if}
 
-	{#if totals}
+	{#if totals && shown}
 		<div class="px-0.5 pb-4">
-			<div class="text-3xl font-medium text-gray-900 dark:text-white tabular-nums tracking-tight">
-				{formatCost(totalCost)}
+			<div class="flex flex-wrap items-center gap-x-1.5 text-xs text-gray-500 dark:text-gray-400">
+				<span class="text-gray-700 dark:text-gray-300">{scopeLabel}</span>
+				{#if selection}
+					<span aria-hidden="true">›</span>
+					<span class="truncate max-w-[24rem] text-gray-700 dark:text-gray-300">{selectionLabel}</span>
+					<button
+						type="button"
+						class="ml-1 text-gray-400 hover:text-gray-900 dark:hover:text-white"
+						onclick={() => (selected = new Set())}>Show all</button
+					>
+				{/if}
+			</div>
+			<div class="flex flex-wrap items-baseline gap-x-2">
+				<span class="text-3xl font-medium text-gray-900 dark:text-white tabular-nums tracking-tight">
+					{formatCost(shown.cost)}
+				</span>
+				{#if selection}
+					<span class="text-sm text-gray-500 dark:text-gray-400 tabular-nums">
+						{totalCost > 0 ? ((selection.cost / totalCost) * 100).toFixed(1) : '0.0'}% of {formatCost(totalCost)}
+					</span>
+				{/if}
 			</div>
 			<div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-				{@render stat(formatInt(totals.requests), 'requests')}
+				{@render stat(formatInt(shown.requests), 'requests')}
 				{@render stat(
-					formatTokens(totals.total_tokens),
+					formatTokens(shown.total_tokens),
 					'tokens',
-					`${formatInt(totals.input_tokens)} input · ${formatInt(totals.output_tokens)} output`
+					`${formatInt(shown.input_tokens)} input · ${formatInt(shown.output_tokens)} output`
 				)}
-				{#if !requestUser}{@render stat(formatInt(totals.users), 'users')}{/if}
-				{@render stat(formatInt(totals.chats), 'chats')}
-				{@render stat(
-					formatCost(totals.requests ? totalCost / totals.requests : 0),
-					'per request'
-				)}
+				{#if shown.users !== null && !requestUser && !(selection && view === 'user')}
+					{@render stat(formatInt(shown.users), 'users')}
+				{/if}
+				{#if shown.chats !== null}{@render stat(formatInt(shown.chats), 'chats')}{/if}
+				{@render stat(formatCost(shown.requests ? shown.cost / shown.requests : 0), 'per request')}
 			</div>
 		</div>
-
 	{/if}
 
 	{#if view === 'chat'}
@@ -566,15 +603,8 @@
 		{/if}
 	{:else if usage}
 			<div class="mb-5">
-				<div class="flex justify-between text-xs font-normal text-gray-600 dark:text-gray-400 mb-2 px-0.5">
+				<div class="text-xs font-normal text-gray-600 dark:text-gray-400 mb-2 px-0.5">
 					{hourly ? 'Hourly' : 'Daily'} {metric === 'cost' ? 'cost' : 'tokens'}
-					{#if active.size}
-						<button
-							type="button"
-							class="text-gray-400 hover:text-gray-900 dark:hover:text-white"
-							onclick={() => (selected = new Set())}>Show all</button
-						>
-					{/if}
 				</div>
 				<Chart option={timeOption} height="240px" />
 			</div>
