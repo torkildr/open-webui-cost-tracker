@@ -769,8 +769,11 @@ would 404 or fight a foreign route.
 
 **Consequences.**
 
-- More coupling to Open WebUI's layout: the sidebar's geometry and its
-  overlay `z-index`es (see [integration.md](integration.md#upstream-coupling)).
+- More coupling to Open WebUI's layout: the sidebar's geometry, its resize
+  handle, and its overlay `z-index`es (see
+  [integration.md](integration.md#upstream-coupling)). Checked against a
+  running Open WebUI v0.12.2; that check found the iframe covering the resize
+  handle's grab area, so the view starts right of `#sidebar-resizer`.
 - The inline view has no Open WebUI URL: reloading shows the chat again, and
   the open state cannot be linked.
 - A proxy denying framing (`X-Frame-Options: DENY`) breaks the inline view.
@@ -809,9 +812,11 @@ Tracked as potential future work; none are required for the MVP.
 13. **End-to-end tests and CI.** Playwright for routing/legend/view switching,
     and a CI workflow running `make image` and `make test` with Postgres.
 14. **Sidebar-injection coverage.** The `owui/link.js` DOM insertion and
-    inline view (D27, D29) are manual only and tied to Open WebUI v0.12.2
-    selectors; there is no test that fails when Open WebUI changes its
-    sidebar.
+    inline view (D27, D29) were checked manually against a running Open
+    WebUI v0.12.2 (see [integration.md](integration.md#upstream-coupling));
+    there is no test that fails when Open WebUI changes its sidebar. A
+    Playwright run against the `ghcr.io/open-webui/open-webui` image behind
+    the documented proxy would cover it.
 15. **User picker at scale.** The user filter is a native select of every user
     with usage in the range; deployments with hundreds of users may want a
     searchable combobox.

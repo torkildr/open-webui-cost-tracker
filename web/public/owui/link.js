@@ -78,13 +78,17 @@
 	let observed = null; // sidebar element under resizeObserver
 
 	// Track the sidebar's right edge: it changes width when collapsed to the
-	// rail, resized, or animated.
+	// rail, resized, or animated. The expanded sidebar's resize handle
+	// (#sidebar-resizer) overhangs that edge and is only grabbable on the
+	// overhang, so start after it.
 	const place = () => {
 		if (!frame) {
 			return;
 		}
 		const sidebar = document.getElementById('sidebar');
-		const left = !NARROW.matches && sidebar ? Math.max(0, Math.round(sidebar.getBoundingClientRect().right)) : 0;
+		const handle = document.querySelector('#sidebar-resizer > *');
+		const right = Math.max(sidebar?.getBoundingClientRect().right ?? 0, handle?.getBoundingClientRect().right ?? 0);
+		const left = !NARROW.matches && sidebar ? Math.round(right) : 0;
 		frame.style.left = `${left}px`;
 		frame.style.width = `calc(100vw - ${left}px)`;
 	};

@@ -48,7 +48,8 @@ renders the sidebar client-side and rebuilds it on navigation, so the script:
   it matches "New Chat" / "Search" / "Notes";
 - also inserts an icon-only variant into the collapsed sidebar rail, which nests
   its navbar inside the sidebar-toggle `<button>` (so the entry is a sibling of
-  that button, not a child);
+  that button, not a child). The toggle button fills the rail's height, so the
+  icon sits at the bottom, just above the user menu, not with the nav icons;
 - watches the DOM with a `MutationObserver` and re-inserts the entry if
   Open WebUI removes it;
 - on a plain click, shows the dashboard **inline** (see below);
@@ -65,7 +66,11 @@ A plain left click opens `{BASE_PATH}/` in an `<iframe>` appended to `<body>`
 
 - Its left edge follows `#sidebar`'s right edge (expanded, collapsed rail,
   resized or animating; tracked with a `ResizeObserver` and on DOM changes and
-  window resizes), so the sidebar stays visible and clickable.
+  window resizes), so the sidebar stays visible and clickable. In the expanded
+  sidebar it starts after the right edge of `#sidebar-resizer`'s hit area
+  instead: that handle overhangs the sidebar by a few pixels and is only
+  grabbable on the overhang, so covering it would block resizing. Open WebUI
+  captures the pointer while dragging, so dragging over the iframe works.
 - `z-index: 30`: above page content, below Open WebUI's modals, toasts and
   mobile sidebar (`z-40`/`z-50`), so search and settings still work on top.
 - The entry is highlighted (`aria-current="page"`) while it is open.
@@ -134,12 +139,15 @@ sidebar, update `web/public/owui/link.js`:
 | `#sidebar`                 | The visible sidebar (expanded nav or rail).      |
 | `#pinned-menu-items-list`  | Anchor for the expanded entry.                   |
 | `:scope > button` (rail)   | The collapsed rail's toggle button.              |
+| `#sidebar-resizer > *`     | Resize handle hit area; the inline view starts right of it. |
 | `#sidebar a[href]`         | Other sidebar links, which close the inline view. |
 | `z-40`/`z-50` overlays     | Modals and mobile sidebar must stay above the inline view (`z-index: 30`). |
 
-Verified against Open WebUI **v0.12.2** (`open-webui/src/app.html`,
-`src/lib/components/layout/Sidebar.svelte`). See
-[decisions.md](decisions.md#d27-sidebar-link-injected-via-open-webui-loaderjs).
-The inline view (D29) was written against upstream `main`'s `Sidebar.svelte`
-and `(app)/+layout.svelte` and exercised in a mock of that markup; it has not
-yet been checked against a running Open WebUI.
+Verified against a running Open WebUI **v0.12.2**
+(`ghcr.io/open-webui/open-webui:v0.12.2` on Postgres, behind the Caddy config
+above): entry in the expanded sidebar and the rail; inline view follows
+collapse, expand and resize; New Chat, chat links, Back and the new-chat
+shortcut close it; search, settings, user menu and release-notes modals show
+above it; at 375px the entry navigates and the back chevron returns. See
+[decisions.md](decisions.md#d27-sidebar-link-injected-via-open-webui-loaderjs)
+and [D29](decisions.md#d29-dashboard-shown-inline-in-open-webui).
