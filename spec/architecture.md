@@ -122,6 +122,13 @@ make upgrade      # go get -u + go mod tidy; dev/npm-upgrade.sh bumps each npm p
 (`npm ls`, e.g. a peer-dependency conflict). Base images and tool pins
 (`Dockerfile`, `compose.dev.yaml`, `dev/api.Dockerfile`) are not touched.
 
+### CI
+
+`.github/workflows/image.yml` (D32) runs `make test`, then
+`docker buildx build --platform linux/amd64,linux/arm64`. Pushes to `main` and
+`v*` tags publish to `ghcr.io/<owner>/<repo>`; pull requests build only. No
+QEMU is needed: the final stage only copies the cross-compiled binary.
+
 ## Production topology
 
 One container: the static binary serves `/api/*` and the embedded SPA. No

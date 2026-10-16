@@ -59,6 +59,7 @@ the spec wrong is incomplete.
 | `spec/`                    | Design documentation.                                           |
 | `Dockerfile`               | Multi-stage: node → golang → distroless/static.                 |
 | `docker-compose.yaml`      | Production-like: run the image against a real Open WebUI DB.   |
+| `.github/workflows/`       | CI: `make test`, multi-arch image build, push to GHCR (D32).    |
 
 ## Build and verify
 

@@ -847,6 +847,35 @@ table cannot be traversed. The ETag lets every Open WebUI page load revalidate
 
 ---
 
+## D32. GitHub Actions builds and publishes multi-arch images
+
+Refines D20.
+
+**Context.** Images were only built locally with `make image`. There was no CI
+and no published image.
+
+**Decision.** `.github/workflows/image.yml` runs `make test` (Go SQL tests
+against the mock Postgres, plus Vitest), then builds `linux/amd64` and
+`linux/arm64` with Buildx. Pushes to `main` and `v*` tags publish to
+`ghcr.io/<owner>/<repo>`, authenticated with `GITHUB_TOKEN`. Pull requests
+build without pushing. Tags: `latest` (default branch), `sha-<short>`, and
+`X.Y.Z`/`X.Y` for version tags. Layers are cached with `type=gha`.
+
+**Rationale.** The Dockerfile already cross-compiles only the Go binary, and
+the final stage has no `RUN`, so a multi-arch build needs no QEMU. CI reuses
+the `Makefile` targets, so local and CI verification stay the same. GHCR needs
+no extra secrets.
+
+**Consequences.**
+
+- `go vet` and Go unit tests run once per target platform, natively.
+- A new GHCR package is private until its visibility is changed in the
+  package settings.
+- The `--mount=type=cache` caches do not persist across runs; the GHA layer
+  cache covers most of that.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -862,8 +891,8 @@ Tracked as potential future work; none are required for the MVP.
 5. **Server-side series limit.** `MAX_SERIES` only folds the response; the
    query still returns all buckets. A SQL-side cap (or a second query for only
    the top keys) may be needed at high cardinality.
-6. ~~**Tests.**~~ Unit, SQL, and frontend unit tests added in D20. Remaining:
-   browser end-to-end tests (Playwright) and CI.
+6. ~~**Tests.**~~ Unit, SQL, and frontend unit tests added in D20; CI in D32.
+   Remaining: browser end-to-end tests (Playwright).
 7. **Schema-drift detection.** A startup check for the expected `chat_message`
    columns would turn a cryptic query error into a clear message after an
    upstream migration.
@@ -876,8 +905,8 @@ Tracked as potential future work; none are required for the MVP.
 11. **i18n.** Open WebUI is localized; the tracker is English only.
 12. **Small-bucket suppression.** The chat distribution could merge or hide
     buckets below a minimum chat count (k-anonymity style), see D18.
-13. **End-to-end tests and CI.** Playwright for routing/legend/view switching,
-    and a CI workflow running `make image` and `make test` with Postgres.
+13. **End-to-end tests.** Playwright for routing/legend/view switching, run in
+    the D32 workflow.
 14. **Sidebar-injection coverage.** The `owui/link.js` DOM insertion and
     inline view (D27, D29) were checked manually against a running Open
     WebUI v0.12.2 (see [integration.md](integration.md#upstream-coupling));

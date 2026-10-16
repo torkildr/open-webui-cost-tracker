@@ -191,6 +191,9 @@ cp .env.example .env   # set DATABASE_URL or DATABASE_* (and AUTH_HEADER)
 docker compose up --build   # against a real Open WebUI database
 ```
 
+Pushes to `main` publish a multi-arch (`amd64`/`arm64`) image to
+`ghcr.io/<owner>/<repo>` via GitHub Actions.
+
 Or build/run directly:
 
 ```sh
