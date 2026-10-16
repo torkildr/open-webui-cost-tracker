@@ -4,8 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"path"
-	"strings"
 	"time"
 )
 
@@ -17,31 +15,27 @@ func (s *Server) user(r *http.Request) string {
 	return r.Header.Get(s.cfg.AuthHeader)
 }
 
-// authExempt reports whether a path may be served without an identity: the
-// health probe and the public Open WebUI integration assets. Neither reveals
-// anything sensitive (up/down; an inert script). Unclean paths are not exempt,
-// so a crafted traversal path cannot match a public prefix before the mux
-// normalizes (and redirects) it.
-func (s *Server) authExempt(p string) bool {
-	if p != path.Clean(p) {
-		return false
-	}
-	return p == s.cfg.BasePath+"/api/health" ||
-		strings.HasPrefix(p, s.cfg.BasePath+integrationPath)
-}
-
-// authHeader enforces the presence of the upstream auth proxy header, except
-// for the exempt paths above. When no header is configured the middleware is a
-// no-op (rely on network isolation).
-func (s *Server) authHeader(next http.Handler) http.Handler {
-	if s.cfg.AuthHeader == "" {
+// requireAuth enforces the presence of the upstream auth proxy header. When no
+// header is configured it is a no-op (rely on network isolation).
+func (s *Server) requireAuth(next http.Handler) http.Handler {
+	if s.cfg.AuthHeader == "" || !s.cfg.AuthHeaderRequired {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.user(r) == "" && s.cfg.AuthHeaderRequired && !s.authExempt(r.URL.Path) {
+		if s.user(r) == "" {
 			writeError(w, http.StatusUnauthorized, "missing auth header "+s.cfg.AuthHeader)
 			return
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// securityHeaders allows framing only by the same origin (Open WebUI's
+// inline view) and disables MIME sniffing.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		next.ServeHTTP(w, r)
 	})
 }

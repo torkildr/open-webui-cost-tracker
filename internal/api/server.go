@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
 	"strings"
 
 	"owui-cost-tracker/internal/config"
@@ -23,11 +24,10 @@ func NewServer(cfg config.Config, st *store.Store, web fs.FS) *Server {
 }
 
 // Handler builds the full HTTP handler: API routes plus the embedded SPA,
-// mounted under cfg.BasePath.
+// mounted under cfg.BasePath. Only the routes on the public mux skip auth.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
 	mux.HandleFunc("GET /api/summary", s.handleSummary)
 	mux.HandleFunc("GET /api/usage", s.handleUsage)
@@ -40,46 +40,49 @@ func (s *Server) Handler() http.Handler {
 		writeError(w, http.StatusNotFound, "not found")
 	})
 
-	// Static frontend (embedded). Unknown paths fall back to index.html so a
-	// single-page app keeps working on refresh.
+	public := http.NewServeMux()
+	public.HandleFunc("GET /api/health", s.handleHealth)
 	if s.web != nil {
-		mux.Handle("GET /", spaHandler(s.web, s.cfg.BasePath))
+		rendered := renderAssets(s.web, s.cfg.BasePath)
+		mux.Handle("GET /", spaHandler(s.web, s.cfg.BasePath, rendered))
+		public.Handle("GET /"+integrationDir+"/{name}", integrationHandler(integrationAssets(s.web, rendered)))
 	}
+	public.Handle("/", s.requireAuth(mux))
 
-	var root http.Handler = mux
+	var root http.Handler = public
 	if base := s.cfg.BasePath; base != "" {
 		outer := http.NewServeMux()
-		outer.Handle(base+"/", http.StripPrefix(base, mux))
+		outer.Handle(base+"/", http.StripPrefix(base, public))
 		outer.Handle(base, http.RedirectHandler(base+"/", http.StatusMovedPermanently))
 		root = outer
 	}
 
-	return recoverPanic(s.logRequests(s.withTimeout(s.authHeader(root))))
+	return recoverPanic(securityHeaders(s.logRequests(s.withTimeout(root))))
 }
 
-// spaHandler serves files from fsys, falling back to index.html for any path
-// that does not resolve to a file. The frontend is built with relative URLs;
-// index.html gets a <base href> for basePath so they resolve at any depth.
-//
-// Assets that reference basePathToken (e.g. the Open WebUI sidebar script) are
-// rendered once at startup; see internal/api/assets.go.
-func spaHandler(fsys fs.FS, basePath string) http.Handler {
+// spaHandler serves files from fsys. Extensionless paths that are not files
+// are client routes and get index.html, with a <base href> for basePath so
+// the relative URLs resolve at any depth.
+func spaHandler(fsys fs.FS, basePath string, rendered map[string][]byte) http.Handler {
 	fileServer := http.FileServerFS(fsys)
-	rendered := renderAssets(fsys, basePath)
+	assets := map[string]asset{}
+	for p, body := range rendered {
+		assets[p] = newAsset(p, body)
+	}
 
-	index, err := fs.ReadFile(fsys, "index.html")
-	if err != nil {
+	var index *asset
+	if b, err := fs.ReadFile(fsys, "index.html"); err != nil {
 		slog.Warn("frontend not built; serving API only", "error", err)
-		index = nil
 	} else {
-		index = bytes.Replace(index, []byte("<head>"),
-			[]byte(`<head><base href="`+basePath+`/">`), 1)
+		a := newAsset("index.html", bytes.Replace(b, []byte("<head>"),
+			[]byte(`<head><base href="`+basePath+`/">`), 1))
+		index = &a
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := strings.TrimPrefix(r.URL.Path, "/")
-		if body, ok := rendered[p]; ok {
-			serveRendered(w, p, body)
+		if a, ok := assets[p]; ok {
+			a.serve(w, r)
 			return
 		}
 		if p != "" && p != "index.html" {
@@ -92,12 +95,10 @@ func spaHandler(fsys fs.FS, basePath string) http.Handler {
 				return
 			}
 		}
-		if index == nil {
+		if index == nil || (path.Ext(p) != "" && p != "index.html") {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Write(index)
+		index.serve(w, r)
 	})
 }

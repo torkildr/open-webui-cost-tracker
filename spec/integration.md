@@ -30,7 +30,7 @@ serves it at `{BASE_PATH}/owui/link.js`. The only special treatment is the
 right prefix regardless of `BASE_PATH`. No per-asset handler or route is needed
 — adding another integration asset is just adding a file under `public/`.
 
-`{BASE_PATH}/owui/*` is served **without** `AUTH_HEADER`: it is inert static
+`{BASE_PATH}/owui/{file}` is served **without** `AUTH_HEADER`: it is inert static
 JavaScript with no data, so a subresource should not depend on the SSO proxy
 forwarding headers. Everything else the tracker serves still requires the
 header; see the proxy notes below.
@@ -94,8 +94,9 @@ A plain left click opens `{BASE_PATH}/` in an `<iframe>` appended to `<body>`
   shows a back chevron next to its title, linking to the same-origin
   `document.referrer` (see [frontend.md](frontend.md#layout)).
 
-The iframe is same-origin, so a proxy sending `X-Frame-Options: SAMEORIGIN`
-or `Content-Security-Policy: frame-ancestors 'self'` for the tracker is fine;
+The iframe is same-origin. The tracker itself sends
+`Content-Security-Policy: frame-ancestors 'self'`, and a proxy sending
+`X-Frame-Options: SAMEORIGIN` is fine too;
 `DENY`/`'none'` breaks the inline view (the link still works with a modified
 click).
 
@@ -128,8 +129,9 @@ ai.example.com {
 Notes:
 
 - The rewrite target is `{BASE_PATH}/owui/link.js` (`/cost/owui/link.js` above).
-- The tracker serves `{BASE_PATH}/owui/*` **without** `AUTH_HEADER` (see
-  `authExempt` in `internal/api/middleware.go`), so run **no** `forward_auth`
+- The tracker serves the files directly under `{BASE_PATH}/owui/` **without**
+  `AUTH_HEADER`, and nothing else there (see
+  [api.md](api.md#public-routes)), so run **no** `forward_auth`
   for `/static/loader.js`. The asset is inert static JS and reveals nothing; the
   same reasoning as Open WebUI serving its own shell to unauthenticated users.
   Everything else the tracker serves still requires the header.

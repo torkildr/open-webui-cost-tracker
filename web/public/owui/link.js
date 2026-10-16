@@ -84,7 +84,7 @@
 			frame = document.createElement('iframe');
 			frame.id = 'cost-tracker-frame';
 			frame.title = LABEL;
-			frame.src = `${BASE}/`;
+			frame.src = BASE;
 			frame.className = 'bg-white dark:bg-gray-900';
 			Object.assign(frame.style, {
 				position: 'fixed',

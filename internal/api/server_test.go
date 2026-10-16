@@ -225,6 +225,68 @@ func TestAuthHeaderExemptsPublicIntegrationAssets(t *testing.T) {
 	}
 }
 
+func TestPublicIntegrationRouteServesOnlyKnownFiles(t *testing.T) {
+	h := newTestServer(config.Config{BasePath: "/cost", AuthHeader: "X-User", AuthHeaderRequired: true})
+	for _, p := range []string{
+		"/cost/owui/nope.js",
+		"/cost/owui/nope",
+		"/cost/owui/index.html",
+		"/cost/owui/x/y",
+		"/cost/owui/",
+		"/cost/owui",
+		"/cost/owui/..%2Fapi%2Fmeta",
+		"/cost/owui%2F..%2Fapi%2Fmeta",
+		"/cost/owui/%2e%2e/index.html",
+		"/cost/owui/../api/meta",
+		"/cost/owui/./link.js",
+		"/cost/OWUI/link.js",
+	} {
+		rec := get(t, h, p)
+		if rec.Code == http.StatusOK || strings.Contains(rec.Body.String(), "<base href") {
+			t.Errorf("GET %s without header: %d %q", p, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := get(t, h, "/cost/owui/nope.js"); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown integration file: %d, want 404", rec.Code)
+	}
+}
+
+func TestMissingFilesAreNotFound(t *testing.T) {
+	h := newTestServer(config.Config{BasePath: "/cost"})
+	for _, p := range []string{"/cost/assets/missing.js", "/cost/favicon.png", "/cost/robots.txt"} {
+		if rec := get(t, h, p); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s: %d, want 404", p, rec.Code)
+		}
+	}
+}
+
+func TestInMemoryAssetsRevalidate(t *testing.T) {
+	h := newTestServer(config.Config{BasePath: "/cost"})
+	for _, p := range []string{"/cost/owui/link.js", "/cost/", "/cost/models"} {
+		rec := get(t, h, p)
+		etag := rec.Header().Get("ETag")
+		if rec.Code != http.StatusOK || etag == "" {
+			t.Fatalf("GET %s: %d, ETag %q", p, rec.Code, etag)
+		}
+		if rec := get(t, h, p, "If-None-Match", etag); rec.Code != http.StatusNotModified {
+			t.Errorf("GET %s with If-None-Match: %d, want 304", p, rec.Code)
+		}
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	h := newTestServer(config.Config{AuthHeader: "X-User", AuthHeaderRequired: true})
+	for _, p := range []string{"/owui/link.js", "/api/meta", "/assets/app-abc.js"} {
+		rec := get(t, h, p)
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("GET %s: X-Content-Type-Options %q", p, got)
+		}
+		if got := rec.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
+			t.Errorf("GET %s: Content-Security-Policy %q", p, got)
+		}
+	}
+}
+
 // captureLogs redirects the default slog logger for the duration of a test.
 func captureLogs(t *testing.T) *bytes.Buffer {
 	t.Helper()

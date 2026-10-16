@@ -710,7 +710,7 @@ link target.
   require updating `web/public/owui/link.js`.
 - Assets using `__BASE_PATH__` are rendered once at startup and served
   `no-cache`; Vite's content-hashed `assets/` tree is left untouched.
-- The integration assets are **public**: `{BASE_PATH}/owui/*` is exempt from the
+- The integration assets are **public** (narrowed to known files by D31): `{BASE_PATH}/owui/*` is exempt from the
   `AUTH_HEADER` check (like `/api/health`), because the script is inert static
   JS and a subresource should not depend on the SSO proxy forwarding headers.
   This is a deliberate, narrow exception to D8 — the dashboard and API still
@@ -812,6 +812,38 @@ in D19.
   change.
 - Chrome's back button skips entries pushed without a user gesture, so the
   push happens in the click handler.
+
+---
+
+## D31. Auth by route; public assets are a fixed set
+
+Refines D27 and D22.
+
+**Context.** Auth exemption was a path-prefix check in middleware, separate
+from routing. Unauthenticated requests for any path under `owui/` passed the
+check and fell through to the SPA, which answered with `index.html`. Missing
+files with an extension also got `index.html` with `200`.
+
+**Decision.** A public mux registers exactly `GET /api/health` and
+`GET /owui/{name}`; every other request goes to the main mux behind
+`requireAuth`. `{name}` is looked up in a table of the files under
+`web/public/owui/` built at startup, with no fallback. The SPA fallback only
+applies to extensionless paths. In-memory assets get an `ETag`, and every
+response gets `nosniff` and `frame-ancestors 'self'`.
+
+**Rationale.** When the router decides what is public, the exemption cannot
+diverge from what is actually served, whatever the path encoding. A lookup
+table cannot be traversed. The ETag lets every Open WebUI page load revalidate
+`link.js` with a `304` instead of downloading it.
+
+**Consequences.**
+
+- Without the header, only `/api/health` and the files directly in
+  `web/public/owui/` are reachable; other public paths return `401` or `404`.
+- A new public asset has to be a file directly under `web/public/owui/`, or
+  a new public route.
+- Embedding the tracker in a frame from another origin is now refused by the
+  browser.
 
 ---
 

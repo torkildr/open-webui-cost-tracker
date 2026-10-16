@@ -249,7 +249,7 @@ Invalid values are ignored (defaults apply). Behavior:
   base path; namespaced because the origin may be shared with Open WebUI) and
   the URL is replaced with its canonical form.
 - `document.title` follows the view (`Users · Cost · Open WebUI`).
-- The server returns `index.html` for any non-file path under the base path,
+- The server returns `index.html` for any extensionless non-file path under the base path,
   so every route survives a reload. In dev, a small Vite plugin injects the
   same `<base href>` the Go server does.
 

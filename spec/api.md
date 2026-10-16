@@ -252,7 +252,7 @@ Error bodies are always `{"error": "<message>"}`.
 | Status | Cause                                                        |
 | ------ | ------------------------------------------------------------ |
 | `400`  | Unparseable time, `to < from`, invalid `tz`, invalid `interval`. |
-| `401`  | Auth header configured and required but missing. Exempt: `/api/health` and `{BASE_PATH}/owui/*` (see [configuration.md](configuration.md)). |
+| `401`  | Auth header configured and required but missing. Exempt: `/api/health` and the files directly under `{BASE_PATH}/owui/` (see [configuration.md](configuration.md)). |
 | `500`  | Database error, or query cancelled by `QUERY_TIMEOUT`.       |
 | `503`  | `/api/health` when the database ping fails.                  |
 
@@ -265,18 +265,28 @@ SPA:
   `Cache-Control: public, max-age=31536000, immutable`.
 - Text assets containing the `__BASE_PATH__` token (e.g. the Open WebUI sidebar
   script at `owui/link.js`) are rendered once at startup with the token replaced
-  by `BASE_PATH`, then served with `Cache-Control: no-cache`. Rendering is
-  generic (`internal/api/assets.go`); adding such an asset is just adding a file
-  under `web/public/`. `{BASE_PATH}/owui/*` is also exempt from `AUTH_HEADER`
-  (inert static JS; see [integration.md](integration.md)).
-- Everything else, including directories, returns `index.html` with
-  `<base href="{BASE_PATH}/">` injected and `Cache-Control: no-cache`, so
-  refreshes on any path work. The SPA routes on these paths client-side
-  (`models`, `users`, `days`, `chats`; see
-  [frontend.md](frontend.md#routing)).
+  by `BASE_PATH/`. Rendering is generic (`internal/api/assets.go`); adding such
+  an asset is just adding a file under `web/public/`.
+- Rendered assets and `index.html` are held in memory and served with
+  `Cache-Control: no-cache` and a content-hash `ETag` (`304` on
+  `If-None-Match`).
+- Extensionless paths that are not files (including directories) return
+  `index.html` with `<base href="{BASE_PATH}/">` injected, so refreshes on any
+  route work. The SPA routes on these paths client-side (`models`, `users`,
+  `days`, `chats`; see [frontend.md](frontend.md#routing)). Missing paths with
+  an extension (`assets/old.js`, `favicon.png`) return `404`.
 - If the binary was built without a frontend, these paths return `404`.
+- Every response carries `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy: frame-ancestors 'self'` (framing only by the same
+  origin, which the inline view in Open WebUI is).
 
-The Open WebUI sidebar script is served by this mechanism, not by a dedicated
-route; see [integration.md](integration.md).
+### Public routes
+
+Auth is decided by route, not by path prefix: a public mux holds exactly
+`GET /api/health` and `GET /owui/{name}`, and hands everything else to the
+authenticated mux. `owui/{name}` is one path segment, looked up in a table of
+the files directly under `web/public/owui/` built at startup; anything else is
+`404`, with no `index.html` fallback. So without the auth header only those
+files are reachable. See [integration.md](integration.md).
 
 The dashboard sends `tz` set to the browser's timezone.
