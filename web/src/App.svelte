@@ -78,6 +78,20 @@
 		return complete({});
 	}
 
+	// Opened from Open WebUI as a page (narrow screens, new tab) rather than
+	// inline: link back to where the user came from. Inline, Open WebUI's own
+	// sidebar is the way back.
+	const backHref = (() => {
+		if (window.self !== window.top) return null;
+		try {
+			const from = new URL(document.referrer);
+			const base = new URL(document.baseURI).pathname;
+			return from.origin === location.origin && !from.pathname.startsWith(base) ? from.href : null;
+		} catch {
+			return null;
+		}
+	})();
+
 	const initial = initialRoute();
 	let view = $state<View>(initial.view);
 	let timeRange = $state<TimeRange>({ from: initial.from, to: initial.to });
@@ -505,7 +519,21 @@
 
 <main class="mx-auto w-full max-w-6xl px-4 py-4 md:px-6">
 	<div class="flex items-center justify-between gap-2">
-		<h1 class="text-xl font-medium text-gray-900 dark:text-white shrink-0">Cost</h1>
+		<div class="flex items-center gap-1 shrink-0">
+			{#if backHref}
+				<a
+					href={backHref}
+					class="-ml-1.5 p-1 rounded-lg text-gray-500 hover:text-gray-900 hover:bg-gray-100 dark:hover:text-white dark:hover:bg-gray-850 transition"
+					aria-label="Back to Open WebUI"
+					title="Back to Open WebUI"
+				>
+					<svg class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+						<path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5 8.25 12l7.5-7.5" />
+					</svg>
+				</a>
+			{/if}
+			<h1 class="text-xl font-medium text-gray-900 dark:text-white">Cost</h1>
+		</div>
 		<div class="flex items-center gap-1 flex-wrap justify-end min-w-0">
 			{#if loading}
 				<svg class="size-3.5 animate-spin text-gray-400 mr-1" viewBox="0 0 24 24" fill="none" aria-label="Loading">

@@ -1,7 +1,8 @@
 # Open WebUI integration
 
-The tracker can add a **"Cost" entry to Open WebUI's sidebar** so users can jump
-from the chat UI to the dashboard. This is the only place the tracker touches
+The tracker can add a **"Cost" entry to Open WebUI's sidebar** that shows the
+dashboard inside Open WebUI, in place of the chat area, with Open WebUI's
+sidebar still usable as the way back. This is the only place the tracker touches
 serving Open WebUI: it is a reverse-proxy override plus a small script, and it
 does not modify Open WebUI itself, its database, or its containers.
 
@@ -50,10 +51,41 @@ renders the sidebar client-side and rebuilds it on navigation, so the script:
   that button, not a child);
 - watches the DOM with a `MutationObserver` and re-inserts the entry if
   Open WebUI removes it;
+- on a plain click, shows the dashboard **inline** (see below);
 - marks the link `rel="external"` so SvelteKit's client router does **not**
-  intercept the click — the browser performs a real navigation to the tracker.
+  intercept clicks that fall through to the link — the browser then performs
+  a real navigation to the tracker.
 
 The script contains no data access and no configuration beyond the base path.
+
+### Inline dashboard
+
+A plain left click opens `{BASE_PATH}/` in an `<iframe>` appended to `<body>`
+(outside the DOM Svelte manages), `position: fixed` over the content area:
+
+- Its left edge follows `#sidebar`'s right edge (expanded, collapsed rail,
+  resized or animating; tracked with a `ResizeObserver` and on DOM changes and
+  window resizes), so the sidebar stays visible and clickable.
+- `z-index: 30`: above page content, below Open WebUI's modals, toasts and
+  mobile sidebar (`z-40`/`z-50`), so search and settings still work on top.
+- The entry is highlighted (`aria-current="page"`) while it is open.
+- It closes when Open WebUI navigates (the URL changes, or `popstate`) or when
+  another `#sidebar` link is followed (covers "New Chat" while already on
+  `/`). It is removed, not hidden; reopening resumes the last-used route from
+  `localStorage` (same origin).
+- Browser Back steps through the dashboard's own history first (iframe
+  navigations join the session history), then leaves the Open WebUI page.
+  Reloading Open WebUI shows the chat again.
+- Not inline: modified clicks (new tab/window) and narrow screens
+  (`max-width: 767px`, Open WebUI's mobile breakpoint, where the sidebar
+  overlays the content) navigate to the tracker as a page. The tracker then
+  shows a back chevron next to its title, linking to the same-origin
+  `document.referrer` (see [frontend.md](frontend.md#layout)).
+
+The iframe is same-origin, so a proxy sending `X-Frame-Options: SAMEORIGIN`
+or `Content-Security-Policy: frame-ancestors 'self'` for the tracker is fine;
+`DENY`/`'none'` breaks the inline view (the link still works with a modified
+click).
 
 ## Reverse proxy (Caddy example)
 
@@ -102,7 +134,12 @@ sidebar, update `web/public/owui/link.js`:
 | `#sidebar`                 | The visible sidebar (expanded nav or rail).      |
 | `#pinned-menu-items-list`  | Anchor for the expanded entry.                   |
 | `:scope > button` (rail)   | The collapsed rail's toggle button.              |
+| `#sidebar a[href]`         | Other sidebar links, which close the inline view. |
+| `z-40`/`z-50` overlays     | Modals and mobile sidebar must stay above the inline view (`z-index: 30`). |
 
 Verified against Open WebUI **v0.12.2** (`open-webui/src/app.html`,
 `src/lib/components/layout/Sidebar.svelte`). See
 [decisions.md](decisions.md#d27-sidebar-link-injected-via-open-webui-loaderjs).
+The inline view (D29) was written against upstream `main`'s `Sidebar.svelte`
+and `(app)/+layout.svelte` and exercised in a mock of that markup; it has not
+yet been checked against a running Open WebUI.

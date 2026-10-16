@@ -12,15 +12,28 @@
  *
  * Open WebUI is a Svelte SPA: the sidebar is rendered client-side and rebuilt
  * on navigation, so rather than inserting the entry once we (re)insert it
- * whenever it disappears. rel="external" forces a real navigation to the
- * tracker; without it SvelteKit's router would try to handle the {BASE_PATH}/
- * URL itself.
+ * whenever it disappears.
+ *
+ * A plain click shows the dashboard inline: an iframe fixed over Open WebUI's
+ * content area, right of the sidebar, so the sidebar keeps working as the way
+ * back. Following any other sidebar link (or any navigation) closes it. The
+ * iframe is appended to <body>, outside the DOM Svelte manages. On narrow
+ * screens, and for modified clicks (new tab/window), the link navigates for
+ * real; rel="external" keeps SvelteKit's router from handling the
+ * {BASE_PATH}/ URL itself.
  */
 (() => {
 	'use strict';
 
 	const BASE = '__BASE_PATH__';
 	const LABEL = 'Cost';
+	// Open WebUI's `mobile` breakpoint (Tailwind md); its sidebar overlays the
+	// content there, so the dashboard opens as a page instead.
+	const NARROW = window.matchMedia('(max-width: 767px)');
+	// Below Open WebUI's modals and mobile sidebar (z-40/z-50).
+	const Z_INDEX = '30';
+	// Open WebUI's selected sidebar item.
+	const ACTIVE = ['bg-gray-100', 'dark:bg-gray-900'];
 
 	const ICON = `<svg class="size-4" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 		<path d="M3 20h18" />
@@ -55,8 +68,84 @@
 		el.setAttribute('data-cost-entry', '');
 		el.className = 'flex items-center justify-center';
 		el.innerHTML = `<a id="sidebar-cost-button-rail" href="${BASE}" rel="external" draggable="false" title="${LABEL}" aria-label="${LABEL}" class="cursor-pointer flex size-8 items-center justify-center transition group">
-			<div class="self-center flex size-[calc(30px*var(--app-text-scale,1))] items-center justify-center rounded-lg transition group-hover:bg-gray-100 dark:group-hover:bg-gray-900">${ICON}</div>
+			<div data-cost-highlight class="self-center flex size-[calc(30px*var(--app-text-scale,1))] items-center justify-center rounded-lg transition group-hover:bg-gray-100 dark:group-hover:bg-gray-900">${ICON}</div>
 		</a>`;
+		return el;
+	};
+
+	let frame = null; // the inline dashboard, while shown
+	let openedAt = ''; // location.href when it was opened
+	let observed = null; // sidebar element under resizeObserver
+
+	// Track the sidebar's right edge: it changes width when collapsed to the
+	// rail, resized, or animated.
+	const place = () => {
+		if (!frame) {
+			return;
+		}
+		const sidebar = document.getElementById('sidebar');
+		const left = !NARROW.matches && sidebar ? Math.max(0, Math.round(sidebar.getBoundingClientRect().right)) : 0;
+		frame.style.left = `${left}px`;
+		frame.style.width = `calc(100vw - ${left}px)`;
+	};
+	const resizeObserver = new ResizeObserver(place);
+
+	// Highlight the entry while the dashboard is shown.
+	const mark = () => {
+		for (const a of document.querySelectorAll('[data-cost-entry] a')) {
+			const target = a.querySelector('[data-cost-highlight]') ?? a;
+			for (const c of ACTIVE) {
+				target.classList.toggle(c, !!frame);
+			}
+			if (frame) {
+				a.setAttribute('aria-current', 'page');
+			} else {
+				a.removeAttribute('aria-current');
+			}
+		}
+	};
+
+	const open = () => {
+		if (!frame) {
+			frame = document.createElement('iframe');
+			frame.id = 'cost-tracker-frame';
+			frame.title = LABEL;
+			frame.src = `${BASE}/`;
+			frame.className = 'bg-white dark:bg-gray-900';
+			Object.assign(frame.style, {
+				position: 'fixed',
+				top: '0',
+				height: '100%',
+				border: '0',
+				zIndex: Z_INDEX
+			});
+			document.body.append(frame);
+		}
+		openedAt = location.href;
+		place();
+		mark();
+	};
+
+	const close = () => {
+		if (!frame) {
+			return;
+		}
+		frame.remove();
+		frame = null;
+		mark();
+	};
+
+	const onEntryClick = (e) => {
+		if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || NARROW.matches) {
+			return;
+		}
+		e.preventDefault();
+		open();
+	};
+
+	const entry = (make) => {
+		const el = make();
+		el.querySelector('a').addEventListener('click', onEntryClick);
 		return el;
 	};
 
@@ -64,19 +153,43 @@
 		// #sidebar is whichever sidebar Open WebUI is currently showing: the
 		// expanded nav when open, the icon rail when collapsed.
 		const sidebar = document.getElementById('sidebar');
+		if (sidebar !== observed) {
+			if (observed) {
+				resizeObserver.unobserve(observed);
+			}
+			if (sidebar) {
+				resizeObserver.observe(sidebar);
+			}
+			observed = sidebar;
+		}
 		if (!sidebar || sidebar.querySelector('[data-cost-entry]')) {
 			return;
 		}
 
 		const pinned = sidebar.querySelector('#pinned-menu-items-list');
 		if (pinned) {
-			pinned.after(expandedEntry());
-			return;
+			pinned.after(entry(expandedEntry));
+		} else {
+			const toggle = sidebar.querySelector(':scope > button');
+			if (toggle) {
+				toggle.after(entry(railEntry));
+			}
 		}
+		mark();
+	};
 
-		const toggle = sidebar.querySelector(':scope > button');
-		if (toggle) {
-			toggle.after(railEntry());
+	// Any Open WebUI navigation closes the dashboard: either the URL changes,
+	// or (e.g. "New Chat" while already on /) another sidebar link is
+	// followed.
+	const closeOnNavigation = () => {
+		if (frame && location.href !== openedAt) {
+			close();
+		}
+	};
+	const closeOnSidebarLink = (e) => {
+		const a = e.target instanceof Element ? e.target.closest('#sidebar a[href]') : null;
+		if (frame && a && !a.closest('[data-cost-entry]') && !(e.metaKey || e.ctrlKey || e.shiftKey)) {
+			close();
 		}
 	};
 
@@ -88,12 +201,17 @@
 		queued = true;
 		requestAnimationFrame(() => {
 			queued = false;
+			closeOnNavigation();
 			ensure();
+			place();
 		});
 	};
 
 	const start = () => {
 		ensure();
+		document.addEventListener('click', closeOnSidebarLink, true);
+		window.addEventListener('popstate', closeOnNavigation);
+		window.addEventListener('resize', place);
 		new MutationObserver(queue).observe(document.documentElement, {
 			childList: true,
 			subtree: true

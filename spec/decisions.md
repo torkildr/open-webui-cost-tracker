@@ -749,6 +749,34 @@ the recipient's own view, which matches the intent of the default.
 
 ---
 
+## D29. Dashboard shown inline in Open WebUI
+
+**Context.** The sidebar link (D27) navigated away from Open WebUI, leaving no
+in-app way back.
+
+**Decision.** A plain click on the sidebar entry opens the dashboard in a
+same-origin `<iframe>` fixed over Open WebUI's content area, right of
+`#sidebar`. Any Open WebUI navigation (URL change, another sidebar link)
+closes it. Narrow screens and modified clicks keep the full navigation, and
+the tracker shows a back link when it was reached that way.
+
+**Rationale.** The sidebar stays the way back without touching Open WebUI's
+routes or components. The iframe lives outside Svelte's DOM, so Open WebUI's
+re-renders cannot remove it, and the tracker needs no changes to run inside
+it (same origin: theme and `localStorage` are shared). Pushing an Open WebUI
+URL or route for the dashboard was rejected: SvelteKit owns its history and
+would 404 or fight a foreign route.
+
+**Consequences.**
+
+- More coupling to Open WebUI's layout: the sidebar's geometry and its
+  overlay `z-index`es (see [integration.md](integration.md#upstream-coupling)).
+- The inline view has no Open WebUI URL: reloading shows the chat again, and
+  the open state cannot be linked.
+- A proxy denying framing (`X-Frame-Options: DENY`) breaks the inline view.
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -780,9 +808,10 @@ Tracked as potential future work; none are required for the MVP.
     buckets below a minimum chat count (k-anonymity style), see D18.
 13. **End-to-end tests and CI.** Playwright for routing/legend/view switching,
     and a CI workflow running `make image` and `make test` with Postgres.
-14. **Sidebar-injection coverage.** The `owui/link.js` DOM insertion (D27) is
-    manual only and tied to Open WebUI v0.12.2 selectors; there is no test that
-    fails when Open WebUI changes its sidebar.
+14. **Sidebar-injection coverage.** The `owui/link.js` DOM insertion and
+    inline view (D27, D29) are manual only and tied to Open WebUI v0.12.2
+    selectors; there is no test that fails when Open WebUI changes its
+    sidebar.
 15. **User picker at scale.** The user filter is a native select of every user
     with usage in the range; deployments with hundreds of users may want a
     searchable combobox.

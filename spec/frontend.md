@@ -82,7 +82,9 @@ web/
 
 Page structure, top to bottom:
 
-1. Header: "Cost" title (`text-xl`); the user filter (not in the `user`
+1. Header: "Cost" title (`text-xl`), preceded by a back chevron when the
+   page was opened from Open WebUI as a page (not inline in its iframe) and
+   `document.referrer` is same-origin outside the base path; the user filter (not in the `user`
    view; see [User filter](#user-filter)), the time picker (see
    [Time picker](#time-picker)) and the metric select; a small spinner while
    loading. Below it, view tabs (`Models`, `Users`, `Days`,
