@@ -82,7 +82,7 @@
 	let sortKey = $state<SortKey>(initial.sort);
 	let sortDir = $state<SortDir>(initial.dir);
 
-	// Series keys selected via the legend or table; empty means all are shown.
+	// Series keys selected via the table; empty means all are shown.
 	// Cleared when the view changes.
 	let selected = $state<Set<string>>(new Set());
 	// Models whose image 404'd (none, deleted, or not servable); shown as a
@@ -364,7 +364,7 @@
 	const active = $derived(
 		new Set(chartData.series.map((s) => s.key).filter((k) => selected.has(k)))
 	);
-	// Rows are only linked to series when there is a legend to match.
+	// Rows are only linked to series when there is more than one to pick from.
 	const seriesByKey = $derived(
 		chartData.series.length > 1 ? new Map(chartData.series.map((s) => [s.key, s])) : new Map<string, Series>()
 	);
@@ -492,33 +492,16 @@
 		{/if}
 	{:else if usage}
 			<div class="mb-5">
-				<div class="text-xs font-normal text-gray-600 dark:text-gray-400 mb-2 px-0.5">
+				<div class="flex justify-between text-xs font-normal text-gray-600 dark:text-gray-400 mb-2 px-0.5">
 					{hourly ? 'Hourly' : 'Daily'} {metric === 'cost' ? 'cost' : 'tokens'}
+					{#if active.size}
+						<button
+							type="button"
+							class="text-gray-400 hover:text-gray-900 dark:hover:text-white"
+							onclick={() => (selected = new Set())}>Show all</button
+						>
+					{/if}
 				</div>
-				{#if chartData.series.length > 1}
-					<div class="flex flex-wrap gap-x-3.5 gap-y-1 mb-2 px-0.5 text-[0.6875rem] text-gray-500 dark:text-gray-400">
-						{#each chartData.series as s (s.key)}
-							<button
-								type="button"
-								class="flex items-center gap-1.5 select-none transition-opacity hover:text-gray-900 dark:hover:text-white {isShown(s.key) ? '' : 'opacity-40'}"
-								aria-pressed={active.has(s.key)}
-								title={selectHint}
-								onmousedown={noShiftSelect}
-								onclick={(e) => selectSeries(s.key, e)}
-							>
-								<span class="size-1.5 rounded-full" style="background:{s.color}"></span>
-								<span class="truncate max-w-[12rem]">{s.name}</span>
-							</button>
-						{/each}
-						{#if active.size}
-							<button
-								type="button"
-								class="ml-auto text-gray-400 hover:text-gray-900 dark:hover:text-white"
-								onclick={() => (selected = new Set())}>Show all</button
-							>
-						{/if}
-					</div>
-				{/if}
 				<Chart option={timeOption} height="240px" />
 			</div>
 

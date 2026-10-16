@@ -90,15 +90,15 @@ Page structure, top to bottom:
    switches in place and resets the sort.
 2. Total cost, then the inline stats row: requests, tokens (input/output in
    the tooltip), users, chats, cost per request.
-3. Grouped views: time-series chart with a clickable HTML legend, then the
-   breakdown table (`#`, name, cost, cost share `%`, requests, tokens, users
-   (not for `user`), chats), then a footnote explaining that cost is
-   provider-reported `usage.cost`. When the chart has a legend, each row
-   shows its series' color dot (rows folded into `other` show Other's), and
-   clicking a row acts like clicking that legend item; rows of hidden series
-   are dimmed. The dot is a button, for keyboard access. In the model view,
-   rows show the model's profile image (`/api/model-image`), or a gray
-   placeholder when it 404s.
+3. Grouped views: time-series chart (no legend; series are identified by the
+   table and the tooltip), then the breakdown table (`#`, name, cost, cost
+   share `%`, requests, tokens, users (not for `user`), chats), then a
+   footnote explaining that cost is provider-reported `usage.cost`. When the
+   chart has more than one series, each row shows its series' color dot (rows
+   folded into `other` show Other's), and clicking a row focuses that series;
+   rows of hidden series are dimmed. The dot is a button, for keyboard access.
+   In the model view, rows show the model's profile image
+   (`/api/model-image`), or a gray placeholder when it 404s.
 4. `Per chat` view (`lib/ChatDistribution.svelte`, data from
    `/api/chat-distribution`): per-chat stats (median, mean, p90, p99, max),
    a concentration sentence ("the top 10% of chats account for N% of cost"),
@@ -118,7 +118,7 @@ Svelte 5 runes throughout.
 | `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). |
 | `metric`                   | `cost \| tokens`; client-side except in the `chat` view.      |
 | `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
-| `selected`                 | Series keys selected via the legend or table (empty = all shown); reset when `view` changes. Not in the URL. |
+| `selected`                 | Series keys selected via the table (empty = all shown); reset when `view` changes. Not in the URL. |
 | `loading`, `error`, `data` | Request state and last successful response.                    |
 
 Behavior:
@@ -232,13 +232,15 @@ A thin ECharts wrapper:
 - `day`: a single series built from `rows`.
 - Colors: Open WebUI's analytics palette (Tailwind 500 shades), assigned by
   position in `series_keys`, stable when series are hidden.
-- No legend component; the HTML legend above the chart (and the table rows)
-  drive `selected`:
+- No legend (neither ECharts' nor an HTML one): with the table directly
+  below carrying the same names and color dots, a legend only repeated it.
+  The table rows drive `selected`:
   - click focuses that series (only it is shown); clicking the sole focused
     series again shows all;
   - Shift/Cmd/Ctrl+click adds or removes the series from the selection
     (starting a selection if none); removing the last one shows all;
-  - unselected items are dimmed, and a "Show all" link clears the selection;
+  - rows of unselected series are dimmed, and a "Show all" link next to the
+    chart title clears the selection;
   - selected names missing from the current data (e.g. after a range change)
     are ignored, so a stale selection never empties the chart.
 - Axis labels: `M/D` (day) or hour (hourly), via `Intl.DateTimeFormat`.
