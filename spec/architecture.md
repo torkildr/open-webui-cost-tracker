@@ -115,7 +115,12 @@ The host may not have Go/Node installed.
 ```sh
 make image        # docker/podman build -t owui-cost-tracker:latest .
 make check        # go vet + svelte-check in the dev containers
+make upgrade      # go get -u + go mod tidy; dev/npm-upgrade.sh bumps each npm package to @latest
 ```
+
+`make upgrade` reverts and reports any npm bump that leaves an invalid tree
+(`npm ls`, e.g. a peer-dependency conflict). Base images and tool pins
+(`Dockerfile`, `compose.dev.yaml`, `dev/api.Dockerfile`) are not touched.
 
 ## Production topology
 

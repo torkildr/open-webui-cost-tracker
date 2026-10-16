@@ -181,6 +181,7 @@ user-role messages without usage.
 make check   # go vet + svelte-check
 make test    # Go unit + SQL tests (against the mock Postgres) + Vitest
 make image   # production image (runs checks, Go unit tests and Vitest)
+make upgrade # bump Go modules and npm packages to latest (majors too); review the diff
 ```
 
 ## Docker

@@ -72,6 +72,7 @@ make dev      # mock DB + live-reload API + Vite (compose.dev.yaml)
 make check    # go vet + svelte-check in containers
 make test     # Go (incl. SQL against the mock Postgres) + Vitest
 make image    # production image
+make upgrade  # bump Go modules + npm packages to latest; then check/test/image
 make seed / reset / psql   # mock data, see README
 ```
 
