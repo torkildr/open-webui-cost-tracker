@@ -74,14 +74,20 @@ A plain left click opens `{BASE_PATH}/` in an `<iframe>` appended to `<body>`
 - `z-index: 30`: above page content, below Open WebUI's modals, toasts and
   mobile sidebar (`z-40`/`z-50`), so search and settings still work on top.
 - The entry is highlighted (`aria-current="page"`) while it is open.
-- It closes when Open WebUI navigates (the URL changes, or `popstate`) or when
-  another `#sidebar` link is followed (covers "New Chat" while already on
-  `/`). It is removed, not hidden; reopening resumes the last-used route from
+- It closes when Open WebUI navigates (the URL changes) or when another
+  `#sidebar` link is followed (covers "New Chat" while already on `/`). It is
+  removed, not hidden; reopening resumes the last-used route from
   `localStorage` (same origin).
-- The dashboard only replaces its URL (D30), so it adds no history entries:
-  browser Back acts on Open WebUI as if the dashboard were not open, and
-  the resulting navigation closes it. Reloading Open WebUI shows the chat
-  again.
+- History: opening it pushes one entry onto Open WebUI's history, with the
+  same URL. The entry copies SvelteKit's state (its history index) and adds
+  `costTrackerInline: true`, so SvelteKit treats it as the page underneath.
+  Back closes the dashboard and leaves you on that page, Forward reopens it,
+  and a reload on that entry reopens it too. SvelteKit drops the marker when
+  it replaces the state on startup, so the script sets it again while the
+  dashboard is shown. Inside the dashboard, URL changes only replace (D30),
+  so they add no entries.
+- "New Chat" while already on `/` closes it, and SvelteKit replaces the
+  entry in place, so the next Back lands on an identical `/` entry.
 - Not inline: modified clicks (new tab/window) and narrow screens
   (`max-width: 767px`, Open WebUI's mobile breakpoint, where the sidebar
   overlays the content) navigate to the tracker as a page. The tracker then
@@ -142,6 +148,7 @@ sidebar, update `web/public/owui/link.js`:
 | `:scope > button` (rail)   | The collapsed rail's toggle button.              |
 | `#sidebar-resizer > *`     | Resize handle hit area; the inline view starts right of it. |
 | `#sidebar a[href]`         | Other sidebar links, which close the inline view. |
+| SvelteKit `history.state`  | Copied into the entry pushed on open; SvelteKit's popstate handler must keep treating an entry with its own index as "no navigation". |
 | `z-40`/`z-50` overlays     | Modals and mobile sidebar must stay above the inline view (`z-index: 30`). |
 
 Verified against a running Open WebUI **v0.12.2**

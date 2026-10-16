@@ -16,8 +16,10 @@
  *
  * A plain click shows the dashboard inline: an iframe fixed over Open WebUI's
  * content area, right of the sidebar, so the sidebar keeps working as the way
- * back. Following any other sidebar link (or any navigation) closes it. The
- * iframe is appended to <body>, outside the DOM Svelte manages. On narrow
+ * back. Following any other sidebar link (or any navigation) closes it.
+ * Opening it adds a history entry, so Back closes it and Forward or a reload
+ * reopens it. The iframe is appended to <body>, outside the DOM Svelte
+ * manages. On narrow
  * screens, and for modified clicks (new tab/window), the link navigates for
  * real; rel="external" keeps SvelteKit's router from handling the
  * {BASE_PATH}/ URL itself.
@@ -75,6 +77,11 @@
 
 	let frame = null; // the inline dashboard, while shown
 	let openedAt = ''; // location.href when it was opened
+	// Marks the history entry pushed on open. The entry keeps SvelteKit's own
+	// state (its history index), so its router treats returning to it as
+	// returning to the page underneath rather than an unknown entry.
+	const STATE_KEY = 'costTrackerInline';
+	const inlineEntry = () => !!history.state?.[STATE_KEY];
 	let observed = null; // sidebar element under resizeObserver
 
 	// Track the sidebar's right edge: it changes width when collapsed to the
@@ -126,6 +133,9 @@
 			document.body.append(frame);
 		}
 		openedAt = location.href;
+		if (!inlineEntry()) {
+			history.pushState({ ...history.state, [STATE_KEY]: true }, '');
+		}
 		place();
 		mark();
 	};
@@ -190,6 +200,20 @@
 			close();
 		}
 	};
+	// SvelteKit replaces the entry's state on startup (after a reload) without
+	// keeping other keys; mark it again while the dashboard is shown.
+	const remark = () => {
+		if (frame && location.href === openedAt && !inlineEntry()) {
+			history.replaceState({ ...history.state, [STATE_KEY]: true }, '');
+		}
+	};
+	const onPopState = () => {
+		if (inlineEntry() && !NARROW.matches) {
+			open();
+		} else {
+			close();
+		}
+	};
 	const closeOnSidebarLink = (e) => {
 		const a = e.target instanceof Element ? e.target.closest('#sidebar a[href]') : null;
 		if (frame && a && !a.closest('[data-cost-entry]') && !(e.metaKey || e.ctrlKey || e.shiftKey)) {
@@ -206,6 +230,7 @@
 		requestAnimationFrame(() => {
 			queued = false;
 			closeOnNavigation();
+			remark();
 			ensure();
 			place();
 		});
@@ -213,8 +238,11 @@
 
 	const start = () => {
 		ensure();
+		if (inlineEntry() && !NARROW.matches) {
+			open();
+		}
 		document.addEventListener('click', closeOnSidebarLink, true);
-		window.addEventListener('popstate', closeOnNavigation);
+		window.addEventListener('popstate', onPopState);
 		window.addEventListener('resize', place);
 		new MutationObserver(queue).observe(document.documentElement, {
 			childList: true,

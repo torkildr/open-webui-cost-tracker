@@ -775,8 +775,8 @@ would 404 or fight a foreign route.
   [integration.md](integration.md#upstream-coupling)). Checked against a
   running Open WebUI v0.12.2; that check found the iframe covering the resize
   handle's grab area, so the view starts right of `#sidebar-resizer`.
-- The inline view has no Open WebUI URL: reloading shows the chat again, and
-  the open state cannot be linked.
+- The inline view has no Open WebUI URL, so the open state cannot be linked.
+  It does have a history entry (D30), so Back, Forward and reload work.
 - A proxy denying framing (`X-Frame-Options: DENY`) breaks the inline view.
 
 ---
@@ -792,7 +792,9 @@ filter states rather than back to where the user came from.
 
 **Decision.** The dashboard always uses `history.replaceState`; it never
 pushes. The `popstate` handler is removed, since the dashboard creates no
-same-document entries to return to.
+same-document entries to return to. Inline, opening the dashboard pushes a
+single entry onto Open WebUI's history, at the same URL with a marker in its
+state, so the dashboard as a whole is one step: Back closes it.
 
 **Rationale.** Back should mean "back from the cost analytics". The URL
 still carries the full state, so reload, bookmarks and shared links work as
@@ -802,7 +804,14 @@ in D19.
 
 - Back/Forward cannot step between dashboard views or ranges; the time
   picker's shift buttons and the tabs cover that.
-- Inline, Back goes to Open WebUI's previous page and closes the dashboard.
+- Inline, Back closes the dashboard and stays on the Open WebUI page that
+  was underneath; Forward and reload reopen it.
+- The pushed entry copies SvelteKit's history index (`sveltekit:history`),
+  more coupling to Open WebUI internals. Without the index, SvelteKit would
+  update only the URL when you return to the entry, and the page would not
+  change.
+- Chrome's back button skips entries pushed without a user gesture, so the
+  push happens in the click handler.
 
 ---
 
