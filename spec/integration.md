@@ -78,9 +78,10 @@ A plain left click opens `{BASE_PATH}/` in an `<iframe>` appended to `<body>`
   another `#sidebar` link is followed (covers "New Chat" while already on
   `/`). It is removed, not hidden; reopening resumes the last-used route from
   `localStorage` (same origin).
-- Browser Back steps through the dashboard's own history first (iframe
-  navigations join the session history), then leaves the Open WebUI page.
-  Reloading Open WebUI shows the chat again.
+- The dashboard only replaces its URL (D30), so it adds no history entries:
+  browser Back acts on Open WebUI as if the dashboard were not open, and
+  the resulting navigation closes it. Reloading Open WebUI shows the chat
+  again.
 - Not inline: modified clicks (new tab/window) and narrow screens
   (`max-width: 767px`, Open WebUI's mobile breakpoint, where the sidebar
   overlays the content) navigate to the tracker as a page. The tracker then

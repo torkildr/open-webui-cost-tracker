@@ -466,7 +466,8 @@ and links could not point at a specific view or range.
 **Decision.** Map state to real paths (`models`, `users`, `days`, `chats`)
 and query parameters, via a ~100-line History-API module instead of a router
 dependency. View, period, and metric changes push history entries; date edits
-and sorting replace. The root resumes the last-used route.
+and sorting replace. The root resumes the last-used route. (History entries
+superseded by D30: every change replaces.)
 
 **Rationale.** Paths read better than hash fragments and the backend already
 serves `index.html` for unknown paths under `BASE_PATH` (D16), so no server
@@ -777,6 +778,31 @@ would 404 or fight a foreign route.
 - The inline view has no Open WebUI URL: reloading shows the chat again, and
   the open state cannot be linked.
 - A proxy denying framing (`X-Frame-Options: DENY`) breaks the inline view.
+
+---
+
+## D30. URL changes replace history
+
+Supersedes the push/replace split of D19.
+
+**Context.** With the inline view (D29) the dashboard's iframe shares Open
+WebUI's session history, so each pushed view or range change was one more
+Back press before leaving the dashboard. Standalone, Back walked through
+filter states rather than back to where the user came from.
+
+**Decision.** The dashboard always uses `history.replaceState`; it never
+pushes. The `popstate` handler is removed, since the dashboard creates no
+same-document entries to return to.
+
+**Rationale.** Back should mean "back from the cost analytics". The URL
+still carries the full state, so reload, bookmarks and shared links work as
+in D19.
+
+**Consequences.**
+
+- Back/Forward cannot step between dashboard views or ranges; the time
+  picker's shift buttons and the tabs cover that.
+- Inline, Back goes to Open WebUI's previous page and closes the dashboard.
 
 ---
 

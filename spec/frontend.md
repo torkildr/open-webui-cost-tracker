@@ -238,10 +238,10 @@ Paths are relative to `<base href>`, so everything below sits under
 
 Invalid values are ignored (defaults apply). Behavior:
 
-- Changing view, range, metric, or user filter **pushes** a history entry; sorting
-  **replaces** the current one, so Back steps through meaningful states.
-- `popstate` re-applies the URL to state; the sync effect then finds the URL
-  already matching and writes nothing, so Back/Forward never add entries.
+- Every state change **replaces** the current history entry; the dashboard
+  never pushes. Back leaves the dashboard (to Open WebUI, inline or not)
+  instead of stepping through views and ranges. See
+  [D30](decisions.md#d30-url-changes-replace-history).
 - On load at the root (or an unknown path) with no query, the last-used route
   is resumed from `localStorage` (`costTracker.lastRoute`, relative to the
   base path; namespaced because the origin may be shared with Open WebUI) and

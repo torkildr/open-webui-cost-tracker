@@ -143,45 +143,20 @@
 		userParam = id === defaultUser ? undefined : id;
 	}
 
-	// Keep the URL in sync. Switching view, range, or metric adds a history
-	// entry; sorting replaces it so Back stays useful.
-	let committed = initial;
+	// Keep the URL in sync without adding history entries: Back leaves the
+	// dashboard (D30). The URL still survives reload and can be shared.
 	$effect(() => {
 		const r = route;
 		const href = formatRoute(r);
 		if (href !== window.location.href) {
-			const push =
-				r.view !== committed.view ||
-				r.from !== committed.from ||
-				r.to !== committed.to ||
-				r.metric !== committed.metric ||
-				r.user !== committed.user;
-			history[push ? 'pushState' : 'replaceState'](null, '', href);
+			history.replaceState(null, '', href);
 		}
-		committed = r;
 		document.title = `${groupOptions.find((g) => g.id === r.view)!.title} · Cost · Open WebUI`;
 		try {
 			localStorage.setItem(storageKey, href.slice(document.baseURI.length));
 		} catch {
 			/* storage unavailable */
 		}
-	});
-
-	function applyRoute(r: Route) {
-		if (r.view !== view) selected = new Set();
-		view = r.view;
-		if (r.from !== timeRange.from || r.to !== timeRange.to) timeRange = { from: r.from, to: r.to };
-		metric = r.metric;
-		sortKey = r.sort;
-		sortDir = r.dir;
-		userParam = r.user;
-		committed = r;
-	}
-
-	$effect(() => {
-		const onPop = () => applyRoute(complete(parseRoute(window.location)));
-		window.addEventListener('popstate', onPop);
-		return () => window.removeEventListener('popstate', onPop);
 	});
 
 	function onViewChange() {
