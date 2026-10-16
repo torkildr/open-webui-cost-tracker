@@ -17,16 +17,14 @@ type rangeInfo struct {
 	From     time.Time
 	To       time.Time
 	Timezone string
-	// User is the `user` filter (an Open WebUI user id); empty means all.
-	User string
+	User     string
 }
 
 func (rng rangeInfo) filter() store.Filter {
 	return store.Filter{From: rng.From.Unix(), To: rng.To.Unix(), UserID: rng.User}
 }
 
-// parseTimeParam accepts a unix timestamp, an RFC3339 timestamp, or a plain
-// date (YYYY-MM-DD). Date-only "to" values are pushed to the end of the day.
+// parseTimeParam accepts unix, RFC3339 or YYYY-MM-DD; endOfDay applies to dates only.
 func parseTimeParam(v string, fallback time.Time, endOfDay bool) (time.Time, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
@@ -52,8 +50,6 @@ type errInvalid string
 
 func (e errInvalid) Error() string { return string(e) }
 
-// parseRange resolves the from/to/tz/user query parameters into a normalized
-// range.
 func (s *Server) parseRange(r *http.Request) (rangeInfo, error) {
 	q := r.URL.Query()
 	now := time.Now().UTC()
@@ -82,7 +78,7 @@ func (s *Server) parseRange(r *http.Request) (rangeInfo, error) {
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	// Answer probes promptly with 503 rather than waiting out QUERY_TIMEOUT.
+	// Fail fast instead of waiting out QUERY_TIMEOUT.
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
 	if err := s.store.Ping(ctx); err != nil {
@@ -130,9 +126,7 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"users": users})
 }
 
-// handleMe reports the caller's identity from AUTH_HEADER and the Open WebUI
-// user it maps to, so the dashboard can default to the caller's own usage.
-// Both are null when there is no identity or no matching user.
+// identity and user are null when absent or unmatched.
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	identity := strings.TrimSpace(s.user(r))
 	if identity == "" {
@@ -176,8 +170,6 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 		groupBy = store.ByModel
 	}
 
-	// Pick an interval: explicit wins, otherwise auto-fallback to hourly for
-	// short ranges so the chart stays readable.
 	interval := store.Interval(r.URL.Query().Get("interval"))
 	if interval == "" {
 		if rng.To.Sub(rng.From) <= 72*time.Hour {
@@ -225,8 +217,6 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleChatDistribution reports how usage is spread across chats without
-// exposing individual chats.
 func (s *Server) handleChatDistribution(w http.ResponseWriter, r *http.Request) {
 	rng, err := s.parseRange(r)
 	if err != nil {
@@ -291,8 +281,7 @@ func rangeResponse(rng rangeInfo, extra ...string) map[string]any {
 	return m
 }
 
-// limitSeries keeps the `n` highest-cost series and folds the remainder into
-// an "other" bucket. Returns the points and the ordered list of keys.
+// limitSeries keeps the n highest-cost series and folds the rest into "other".
 func limitSeries(points []store.SeriesPoint, n int) ([]store.SeriesPoint, []string) {
 	if len(points) == 0 {
 		return points, []string{}

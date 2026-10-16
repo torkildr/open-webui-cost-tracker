@@ -1,11 +1,6 @@
 #!/bin/sh
-# Bumps every npm dependency to its latest release, majors included, updating
-# package.json and package-lock.json. Runs in the web container from
-# `make upgrade` (piped in, since only web/ is mounted there).
-#
-# Packages are bumped one at a time and each bump must leave a valid tree
-# (`npm ls`), so a peer-dependency conflict (e.g. a TypeScript major that
-# svelte-check does not accept yet) reverts and skips only that package.
+# Piped in by `make upgrade` (only web/ is mounted). Bumps one package at a
+# time; one that breaks `npm ls` (peer conflict) is reverted and skipped.
 set -eu
 npm_q() { npm --no-audit --no-fund --loglevel=error "$@" >/dev/null 2>&1; }
 field() { node -p "require('./package.json').$1"; }

@@ -1,11 +1,8 @@
-# Everything runs in containers; no host Go/Node toolchain is required.
-# Uses Docker if available, otherwise Podman. Override with ENGINE=podman.
 ENGINE  ?= $(shell command -v docker >/dev/null 2>&1 && echo docker || echo podman)
 DEV     := $(ENGINE) compose -f compose.dev.yaml
 PSQL    := $(DEV) exec db psql -U openwebui -d openwebui
 IMAGE   ?= owui-cost-tracker:latest
 
-# mock.seed() parameters for `make seed`.
 DAYS    ?= 90
 USERS   ?= 12
 PER_DAY ?= 120
@@ -55,7 +52,6 @@ test: ## All tests in containers: Go (SQL against the mock Postgres) + frontend
 	$(DEV) run --rm -e TEST_DATABASE_URL=$(TEST_DB) api go test -count=1 ./...
 	$(DEV) run --rm --no-deps web sh -c '[ node_modules/.package-lock.json -nt package-lock.json ] || npm install --no-audit --no-fund; npm test'
 
-# Majors included; review the diff, then run check, test and image.
 upgrade: ## Bump Go modules and npm packages to their latest versions
 	$(DEV) run --rm --no-deps api sh -c 'go get -u ./... && go mod tidy'
 	$(DEV) run --rm --no-deps -T web sh -s < dev/npm-upgrade.sh

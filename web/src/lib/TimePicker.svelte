@@ -1,7 +1,4 @@
 <script lang="ts">
-	// Grafana-style time picker: shift/zoom/refresh buttons, and a panel with
-	// absolute From/To (expressions or calendar), recent ranges, and searchable
-	// quick ranges.
 	import Calendar from './Calendar.svelte';
 	import {
 		describeRange,

@@ -1,9 +1,5 @@
--- Minimal Open WebUI schema for local development.
---
--- Mirrors only the tables and columns the tracker reads (see
--- spec/data-model.md). Column names, types and indexes follow Open WebUI's
--- chat_message migration (8452d01d26d7); unrelated columns are omitted.
--- Idempotent, so `make mock-sql` can add tables to an existing dev database.
+-- Subset of Open WebUI's schema the tracker reads (migration 8452d01d26d7).
+-- Idempotent for `make mock-sql`.
 
 CREATE TABLE IF NOT EXISTS "user" (
 	id         text PRIMARY KEY,
@@ -14,9 +10,7 @@ CREATE TABLE IF NOT EXISTS "user" (
 	updated_at bigint NOT NULL
 );
 
--- Workspace/admin model entries; deleted models leave chat_message.model_id
--- dangling. meta is JSON stored as text (Open WebUI's JSONField); params is
--- omitted.
+-- Deleted models leave chat_message.model_id dangling. meta is JSON as text.
 CREATE TABLE IF NOT EXISTS model (
 	id            text PRIMARY KEY,
 	user_id       text,

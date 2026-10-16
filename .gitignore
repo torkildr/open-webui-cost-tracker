@@ -1,19 +1,15 @@
-# Binaries
 /bin/
 /owui-cost-tracker
 
-# Frontend
 web/node_modules/
 web/dist/*
 !web/dist/.gitkeep
 
-# Reference checkout of the Open WebUI project (not part of this repo)
+# Open WebUI reference checkout
 /open-webui/
 
-# Environment / secrets
 .env
 *.local
 
-# Editor / OS
 .DS_Store
 *.log

@@ -7,10 +7,8 @@ import (
 	"strconv"
 )
 
-// Per-chat aggregates are only ever returned as a distribution: chat ids never
-// leave the database (see spec/decisions.md, D18).
+// Per-chat data is only returned as a distribution; chat ids never leave the DB (D18).
 
-// ChatMetric is the per-chat value a distribution is computed over.
 type ChatMetric string
 
 const (
@@ -27,8 +25,7 @@ func ParseChatMetric(v string) (ChatMetric, bool) {
 	}
 }
 
-// Bucket edges follow a 1-2-5 log scale; chat costs and sizes are heavily
-// long-tailed, so linear bins would put almost everything in the first one.
+// 1-2-5 log scale: per-chat values are long-tailed.
 var (
 	costEdges  = edges125(-4, 3) // $0.0001 … $1000
 	tokenEdges = edges125(1, 7)  // 10 … 10M tokens
@@ -52,14 +49,12 @@ type ChatStats struct {
 	P90    float64 `json:"p90"`
 	P99    float64 `json:"p99"`
 	Max    float64 `json:"max"`
-	// Share of the metric's total held by the top 1% / 10% of chats.
+	// Share of the total held by the top 1% / 10% of chats.
 	Top1Share  float64 `json:"top_1pct_share"`
 	Top10Share float64 `json:"top_10pct_share"`
 }
 
-// ChatBucket covers chats whose metric value v satisfies Min <= v < Max.
-// Max is nil for the open-ended last bucket. A bucket with Min == Max == 0
-// holds chats with no cost (or no tokens).
+// ChatBucket is Min <= v < Max; Max nil is open-ended; Min == Max == 0 holds zero-valued chats.
 type ChatBucket struct {
 	Min          float64  `json:"min"`
 	Max          *float64 `json:"max"`
@@ -71,7 +66,7 @@ type ChatBucket struct {
 	TotalTokens  int64    `json:"total_tokens"`
 }
 
-// chatCTE extends usageCTE with one row per chat (within the range).
+// chatCTE extends usageCTE with one row per chat.
 const chatCTE = usageCTE + `,
 c AS (
 	SELECT
@@ -116,9 +111,7 @@ FROM r`
 	return st, err
 }
 
-// ChatBuckets returns the histogram of chats over the metric. Interior empty
-// buckets are included so the histogram has no gaps; leading and trailing
-// empty buckets are trimmed.
+// ChatBuckets keeps interior empty buckets and trims leading and trailing ones.
 func (s *Store) ChatBuckets(ctx context.Context, metric ChatMetric, f Filter) ([]ChatBucket, error) {
 	edges := costEdges
 	if metric == ChatMetricTokens {
@@ -126,7 +119,7 @@ func (s *Store) ChatBuckets(ctx context.Context, metric ChatMetric, f Filter) ([
 	}
 
 	// width_bucket: 0 below edges[0], i for edges[i-1] <= v < edges[i],
-	// len(edges) at or above the last edge. -1 marks zero-valued chats.
+	// len(edges) above the last edge. -1 marks zero-valued chats.
 	q := chatCTE + `
 SELECT
 	b,

@@ -12,28 +12,18 @@ import (
 	"time"
 )
 
-// basePathToken is a placeholder a static asset may use to reference the
-// tracker's mount prefix (D16, e.g. "/cost"). It is substituted once at
-// startup, so a single frontend build works under any BASE_PATH.
+// basePathToken is replaced with BASE_PATH+"/" in text assets at startup (D16).
 const basePathToken = "__BASE_PATH__"
 
-// integrationDir holds the Open WebUI integration assets. They are served
-// without auth at {BASE_PATH}/owui/{name} and are the rewrite target of the
-// reverse proxy; see spec/integration.md.
+// integrationDir is served without auth; see spec/integration.md.
 const integrationDir = "owui"
 
-// templatedExts are the asset types that may carry basePathToken. Only text
-// assets are read during rendering; everything else (and Vite's content-hashed
-// assets/ tree) is streamed by the file server untouched.
 var templatedExts = map[string]bool{
 	".css": true, ".html": true, ".js": true, ".json": true, ".map": true,
 	".mjs": true, ".svg": true, ".txt": true, ".webmanifest": true, ".xml": true,
 }
 
-// renderAssets returns the text assets of fsys that reference basePathToken,
-// keyed by path, with the token replaced by basePath. Rendering happens once,
-// at startup, so requests never read or rewrite assets and path traversal is
-// impossible: the request handler only ever looks up precomputed keys.
+// renderAssets runs once at startup; requests only look up its keys, so no path traversal.
 func renderAssets(fsys fs.FS, basePath string) map[string][]byte {
 	token := []byte(basePathToken)
 	rendered := map[string][]byte{}
@@ -44,7 +34,7 @@ func renderAssets(fsys fs.FS, basePath string) map[string][]byte {
 		}
 		if d.IsDir() {
 			if p == "assets" {
-				return fs.SkipDir // Vite output: content-hashed and immutable
+				return fs.SkipDir // content-hashed by Vite
 			}
 			return nil
 		}
@@ -52,7 +42,7 @@ func renderAssets(fsys fs.FS, basePath string) map[string][]byte {
 			return nil
 		}
 		if p == "index.html" {
-			// Handled by spaHandler, which also injects <base href>.
+			// spaHandler injects <base href>.
 			return nil
 		}
 		b, err := fs.ReadFile(fsys, p)
@@ -66,7 +56,6 @@ func renderAssets(fsys fs.FS, basePath string) map[string][]byte {
 	return rendered
 }
 
-// asset is an in-memory file served with an ETag.
 type asset struct {
 	name string
 	body []byte
@@ -78,7 +67,7 @@ func newAsset(name string, body []byte) asset {
 	return asset{name: name, body: body, etag: `"` + hex.EncodeToString(sum[:16]) + `"`}
 }
 
-// serve revalidates rather than caches hard: the body may depend on BASE_PATH.
+// no-cache: the body may depend on BASE_PATH.
 func (a asset) serve(w http.ResponseWriter, r *http.Request) {
 	ct := mime.TypeByExtension(path.Ext(a.name))
 	if ct == "" {
@@ -90,7 +79,6 @@ func (a asset) serve(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, a.name, time.Time{}, bytes.NewReader(a.body))
 }
 
-// integrationAssets returns the files directly under integrationDir by name.
 func integrationAssets(fsys fs.FS, rendered map[string][]byte) map[string]asset {
 	out := map[string]asset{}
 	entries, err := fs.ReadDir(fsys, integrationDir)
@@ -113,7 +101,7 @@ func integrationAssets(fsys fs.FS, rendered map[string][]byte) map[string]asset 
 	return out
 }
 
-// integrationHandler is public, so it serves only known files: no fallback.
+// Public, so only known files: no fallback.
 func integrationHandler(assets map[string]asset) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a, ok := assets[r.PathValue("name")]

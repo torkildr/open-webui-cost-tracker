@@ -11,8 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Store wraps a Postgres connection pool and exposes read-only aggregations
-// over the Open WebUI schema.
 type Store struct {
 	pool *pgxpool.Pool
 }
@@ -22,9 +20,7 @@ func New(ctx context.Context, databaseURL string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
-	// Every session starts read-only, overriding the DSN and role defaults: a
-	// write is rejected by Postgres (SQLSTATE 25006). This guards against
-	// tracker bugs; a SELECT-only role is the actual privilege boundary.
+	// Guards against tracker bugs; a SELECT-only role is the real boundary.
 	cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
 	cfg.MaxConns = 8
 	cfg.MinConns = 1
@@ -45,7 +41,6 @@ func (s *Store) Close() { s.pool.Close() }
 
 func (s *Store) Ping(ctx context.Context) error { return s.pool.Ping(ctx) }
 
-// GroupBy is the supported aggregation dimensions.
 type GroupBy string
 
 const (
@@ -63,7 +58,6 @@ func ParseGroupBy(v string) (GroupBy, bool) {
 	}
 }
 
-// Interval is the time-series bucket size.
 type Interval string
 
 const (
@@ -80,14 +74,13 @@ func ParseInterval(v string) (Interval, bool) {
 	}
 }
 
-// Filter selects the messages an aggregation covers.
 type Filter struct {
 	From, To int64 // epoch seconds, inclusive
-	// UserID limits results to one Open WebUI user; empty means all users.
+	// Empty means all users.
 	UserID string
 }
 
-// args are the positional parameters $1-$3 of usageCTE, followed by extra.
+// args are $1-$3 of usageCTE, then extra.
 func (f Filter) args(extra ...any) []any {
 	return append([]any{f.From, f.To, f.UserID}, extra...)
 }
@@ -100,7 +93,7 @@ type Totals struct {
 	Requests     int64   `json:"requests"`
 	Users        int64   `json:"users"`
 	Chats        int64   `json:"chats"`
-	// Requests whose usage has no numeric cost; they count as $0.
+	// Requests without a numeric cost; counted as $0.
 	UncostedRequests int64 `json:"uncosted_requests"`
 }
 
@@ -126,11 +119,8 @@ type SeriesPoint struct {
 	Requests     int64   `json:"requests"`
 }
 
-// usageCTE extracts the numeric token/cost fields from the Open WebUI
-// chat_message.usage JSON column. Open WebUI's normalize_usage() always
-// writes the canonical *_tokens keys, but we still fall back to the
-// provider-native aliases for robustness. All values are cast so the
-// aggregation functions return predictable types.
+// usageCTE is the single extraction point for chat_message.usage. Provider-native
+// aliases are a fallback; normalize_usage() writes the canonical keys.
 const usageCTE = `
 WITH u AS (
 	SELECT
@@ -164,8 +154,6 @@ WITH u AS (
 )
 `
 
-// totalExpr resolves total tokens, preferring an explicit value and falling
-// back to input+output.
 const totalExpr = `CASE WHEN total_tokens > 0 THEN total_tokens ELSE input_tokens + output_tokens END`
 
 func (s *Store) Summary(ctx context.Context, f Filter) (Totals, error) {
@@ -189,15 +177,13 @@ FROM u`
 	return t, err
 }
 
-// Breakdown returns per-group aggregates for the requested dimension.
 func (s *Store) Breakdown(ctx context.Context, groupBy GroupBy, f Filter, tz string) ([]GroupRow, error) {
 	var keyExpr, labelExpr, join string
 	args := f.args()
 
 	switch groupBy {
 	case ByModel:
-		// Display names come from Open WebUI's model table; deleted or
-		// unnamed models fall back to the ID.
+		// Deleted or unnamed models fall back to the id.
 		keyExpr = `COALESCE(u.model_id, 'unknown')`
 		labelExpr = `COALESCE(NULLIF(m.name, ''), u.model_id, 'unknown')`
 		join = `LEFT JOIN model m ON m.id = u.model_id`
@@ -247,8 +233,6 @@ ORDER BY 3 DESC, 1 ASC`, keyExpr, labelExpr, qualifyTotal(totalExpr), join)
 	return out, rows.Err()
 }
 
-// Timeseries returns cost/token buckets over time for the given grouping
-// (for ByDay, key == time).
 func (s *Store) Timeseries(ctx context.Context, groupBy GroupBy, interval Interval, f Filter, tz string) ([]SeriesPoint, error) {
 	keyExpr := `COALESCE(model_id, 'unknown')`
 	if groupBy == ByUser {
@@ -295,7 +279,6 @@ ORDER BY 1 ASC`, timeExpr, keyExpr, totalExpr)
 	return out, rows.Err()
 }
 
-// Models returns the distinct model IDs seen in the range, for filter menus.
 func (s *Store) Models(ctx context.Context, from, to int64) ([]string, error) {
 	const q = `
 SELECT DISTINCT model_id
@@ -322,20 +305,16 @@ ORDER BY model_id`
 	return out, rows.Err()
 }
 
-// UserRef identifies an Open WebUI user with a display label.
 type UserRef struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 }
 
-// userLabel is the display name for "user" usr, falling back to the email and
-// then to idExpr (for users deleted from Open WebUI).
+// userLabel expects "user" aliased usr; idExpr covers deleted users.
 func userLabel(idExpr string) string {
 	return `COALESCE(NULLIF(usr.name, ''), usr.email, ` + idExpr + `)`
 }
 
-// Users returns the users with usage in the range, for filter menus, ordered
-// by label.
 func (s *Store) Users(ctx context.Context, from, to int64) ([]UserRef, error) {
 	q := `
 SELECT DISTINCT cm.user_id, ` + userLabel("cm.user_id") + ` AS label
@@ -364,9 +343,7 @@ ORDER BY 2, 1`
 	return out, rows.Err()
 }
 
-// UserByIdentity resolves an auth proxy identity to an Open WebUI user by id
-// or by email (case-insensitive), preferring an id match. It returns nil when
-// no user matches.
+// UserByIdentity matches id or case-insensitive email, preferring id; nil if none.
 func (s *Store) UserByIdentity(ctx context.Context, identity string) (*UserRef, error) {
 	q := `
 SELECT usr.id, ` + userLabel("usr.id") + `
@@ -385,7 +362,6 @@ LIMIT 1`
 	return &u, nil
 }
 
-// qualifyTotal prefixes unqualified columns in totalExpr with the `u` alias.
 func qualifyTotal(expr string) string {
 	r := strings.NewReplacer(
 		"total_tokens", "u.total_tokens",

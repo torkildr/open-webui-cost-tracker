@@ -1,4 +1,3 @@
-# Live reload for the API inside the dev container (compose.dev.yaml).
 root = "."
 tmp_dir = "/tmp/air"
 

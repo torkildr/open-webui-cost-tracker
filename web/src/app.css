@@ -1,9 +1,9 @@
 @import 'tailwindcss';
 
-/* Dark mode is class-driven, like Open WebUI (see the theme script in index.html). */
+/* Class-driven, like Open WebUI (set in index.html). */
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Font stack and neutral gray scale copied from Open WebUI's src/tailwind.css. */
+/* Copied from Open WebUI's src/tailwind.css. */
 @theme {
 	--font-sans:
 		-apple-system, BlinkMacSystemFont, 'Inter', 'Vazirmatn', ui-sans-serif, system-ui, 'Segoe UI',

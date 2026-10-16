@@ -2,12 +2,10 @@ import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 
-// API_PROXY_TARGET lets the containerized dev server reach the api service.
 const apiTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:8080';
-// Mirrors the server's BASE_PATH in dev. Production builds use relative URLs
-// and the server injects <base href>, so one build works under any prefix.
+// Dev only; production builds are relative and the server injects <base href>.
 const basePath = (process.env.BASE_PATH ?? '').replace(/^\/*/, '/').replace(/\/+$/, '');
-// Dev only: act as the auth proxy and send AUTH_HEADER: DEV_AUTH_IDENTITY.
+// Dev only: act as the auth proxy.
 const authHeader = process.env.AUTH_HEADER;
 const devIdentity = process.env.DEV_AUTH_IDENTITY;
 
@@ -17,8 +15,7 @@ export default defineConfig(({ command }) => ({
 		tailwindcss(),
 		svelte(),
 		{
-			// The Go server injects <base href> into index.html; mirror it in dev so
-			// relative URLs and client-side routes behave identically.
+			// Mirrors the <base href> the Go server injects.
 			name: 'base-href',
 			apply: 'serve',
 			transformIndexHtml: (html) => html.replace('<head>', `<head><base href="${basePath}/">`)
@@ -38,7 +35,7 @@ export default defineConfig(({ command }) => ({
 				headers: authHeader && devIdentity ? { [authHeader]: devIdentity } : undefined
 			}
 		},
-		// Bind mounts from a macOS host do not reliably deliver inotify events.
+		// macOS bind mounts do not reliably deliver inotify events.
 		watch: process.env.VITE_USE_POLLING ? { usePolling: true, interval: 300 } : undefined
 	}
 }));

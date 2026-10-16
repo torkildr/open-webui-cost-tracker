@@ -8,8 +8,7 @@ import (
 	"time"
 )
 
-// HealthURL is the local URL of GET /api/health for a server listening on
-// listenAddr under basePath. Wildcard and empty hosts are probed on loopback.
+// HealthURL probes wildcard and empty hosts on loopback.
 func HealthURL(listenAddr, basePath string) (string, error) {
 	host, port, err := net.SplitHostPort(listenAddr)
 	if err != nil {
@@ -24,9 +23,7 @@ func HealthURL(listenAddr, basePath string) (string, error) {
 	return "http://" + net.JoinHostPort(host, port) + basePath + "/api/health", nil
 }
 
-// Probe performs the container healthcheck: GET url must return 200. The
-// runtime image has no shell or HTTP client, so the binary probes itself
-// (`tracker healthcheck`).
+// Probe backs `tracker healthcheck`: the image has no shell or HTTP client.
 func Probe(ctx context.Context, url string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()

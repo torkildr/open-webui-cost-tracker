@@ -7,8 +7,7 @@ const usd = new Intl.NumberFormat(undefined, {
 	maximumFractionDigits: 2
 });
 
-// Sub-dollar amounts keep three significant digits so per-request costs stay
-// readable ($0.0186) without padding larger values ($23.10).
+// Sub-dollar: three significant digits ($0.0186).
 const usdSmall = new Intl.NumberFormat(undefined, {
 	style: 'currency',
 	currency: 'USD',
@@ -46,13 +45,9 @@ export function formatAxisCost(value: number): string {
 	return `$${value.toFixed(4)}`;
 }
 
-/**
- * Formats a time-series bucket label (`YYYY-MM-DD` or `YYYY-MM-DDTHH:00`, wall
- * time in the request timezone). Anything else is returned unchanged: this runs
- * inside chart rendering, where an exception would abort the whole UI update.
- */
+/** Unknown formats are returned unchanged: throwing in chart rendering aborts the UI update. */
 export function formatTimeBucket(t: string, day: Intl.DateTimeFormat, hour: Intl.DateTimeFormat) {
-	// Match the format explicitly: Date parsing is lenient (e.g. ":00" parses).
+	// Date parsing is too lenient (":00" parses).
 	const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):00)?$/.exec(t);
 	if (!m) return t;
 	const d = new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 0);
@@ -62,7 +57,6 @@ export function formatTimeBucket(t: string, day: Intl.DateTimeFormat, hour: Intl
 
 function bucketEdge(v: number, m: ChatMetric) {
 	if (m === 'tokens') return formatTokens(v);
-	// Bucket edges are exact 1-2-5 values; show them unpadded ($0.005, $20).
 	return `$${v.toLocaleString(undefined, { maximumFractionDigits: 4 })}`;
 }
 

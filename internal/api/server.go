@@ -12,7 +12,6 @@ import (
 	"owui-cost-tracker/internal/store"
 )
 
-// Server bundles the dependencies shared by all HTTP handlers.
 type Server struct {
 	cfg   config.Config
 	store *store.Store
@@ -23,8 +22,7 @@ func NewServer(cfg config.Config, st *store.Store, web fs.FS) *Server {
 	return &Server{cfg: cfg, store: st, web: web}
 }
 
-// Handler builds the full HTTP handler: API routes plus the embedded SPA,
-// mounted under cfg.BasePath. Only the routes on the public mux skip auth.
+// Only routes on the public mux skip auth.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
@@ -60,9 +58,7 @@ func (s *Server) Handler() http.Handler {
 	return recoverPanic(securityHeaders(s.logRequests(s.withTimeout(root))))
 }
 
-// spaHandler serves files from fsys. Extensionless paths that are not files
-// are client routes and get index.html, with a <base href> for basePath so
-// the relative URLs resolve at any depth.
+// Extensionless non-file paths are client routes: index.html with <base href>.
 func spaHandler(fsys fs.FS, basePath string, rendered map[string][]byte) http.Handler {
 	fileServer := http.FileServerFS(fsys)
 	assets := map[string]asset{}
@@ -88,7 +84,7 @@ func spaHandler(fsys fs.FS, basePath string, rendered map[string][]byte) http.Ha
 		if p != "" && p != "index.html" {
 			if st, err := fs.Stat(fsys, p); err == nil && !st.IsDir() {
 				if strings.HasPrefix(p, "assets/") {
-					// Vite emits content-hashed file names under assets/.
+					// content-hashed by Vite
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				}
 				fileServer.ServeHTTP(w, r)

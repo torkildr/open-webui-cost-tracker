@@ -1,11 +1,4 @@
-// Grafana-style time range expressions, resolved in the runtime's timezone.
-//
-//   now                      the current instant
-//   now-7d, now+1h           offsets: s m h d w M y (M = month)
-//   now/d, now-1M/M          rounding to the start of a unit, or for `to`, to
-//                            its end; weeks start on Monday
-//   2026-01-31               a local day: its start for `from`, its end for `to`
-//   2026-01-31 12:00[:ss]    a local time (a `T` separator also works)
+// Grafana-style range expressions in the runtime's timezone; see spec/frontend.md.
 
 export type Unit = 's' | 'm' | 'h' | 'd' | 'w' | 'M' | 'y';
 export type Role = 'from' | 'to';
@@ -210,10 +203,7 @@ export function describeRange(r: TimeRange, now: Date = new Date()): string {
 	return dateTimeFormat.formatRange(a, b);
 }
 
-/**
- * Moves the range by its own length (Grafana's arrows). The result is
- * absolute, except that a range reaching the present keeps `to=now`.
- */
+/** Moves the range by its length; a range reaching the present keeps `to=now`. */
 export function shiftRange(r: TimeRange, direction: -1 | 1, now: Date = new Date()): TimeRange | null {
 	const res = resolveRange(r, now);
 	if (!res.ok) return null;
@@ -252,8 +242,7 @@ export function zoomOut(r: TimeRange, now: Date = new Date()): TimeRange | null 
 	);
 }
 
-// A range past the present becomes "the last <span>", in the largest unit
-// that divides it, so shifting back and forth returns to e.g. now-7d.
+// So shifting back and forth returns to e.g. now-7d.
 function clampToNow(r: ResolvedRange, now: Date): TimeRange {
 	if (r.to.getTime() < now.getTime() - 60_000) return toAbsolute(r);
 	const span = Math.round((r.to.getTime() - r.from.getTime()) / 1000);

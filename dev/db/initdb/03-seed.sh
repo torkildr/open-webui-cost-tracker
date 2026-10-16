@@ -1,5 +1,4 @@
 #!/bin/sh
-# Seed pretend data on first database init. Set MOCK_SEED=0 to start empty.
 set -eu
 
 if [ "${MOCK_SEED:-1}" = "0" ]; then

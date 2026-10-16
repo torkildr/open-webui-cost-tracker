@@ -1,7 +1,4 @@
-// Every time bucket in a range, so bar charts show empty periods instead of
-// silently skipping them. Labels match the server's (`YYYY-MM-DD`,
-// `YYYY-MM-DDTHH:00`) and are wall time in the runtime's timezone, which is
-// the `tz` the dashboard sends.
+// Labels must match the server's buckets in the `tz` the dashboard sends.
 
 const pad = (n: number) => String(n).padStart(2, '0');
 

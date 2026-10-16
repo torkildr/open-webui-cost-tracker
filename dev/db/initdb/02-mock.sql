@@ -1,24 +1,9 @@
--- Helpers for inserting pretend usage into the mock database.
---
--- Everything lives in the `mock` schema so it never collides with Open WebUI
--- tables. The file is idempotent: `make mock-sql` (and `make reseed`) reapply
--- it to a running database after edits. Examples (psql):
---
---   SELECT mock.add_message('gpt-4o', 'u-01', 1200, 300, 0.0123);
---   SELECT mock.add_message('llama3.1:8b', p_at => now() - interval '2 days');
---   SELECT mock.add_message('gpt-4o', p_usage => '{"prompt_tokens": 10, "completion_tokens": 5}');
---   SELECT mock.add_model('gpt-4o', 'GPT-4o');
---   SELECT mock.seed(p_days => 30, p_per_day => 200);
---   SELECT mock.reset();
+-- Mock data helpers. Idempotent for `make mock-sql`.
 
 CREATE SCHEMA IF NOT EXISTS mock;
 
--- Model catalog used by mock.seed(). Prices are USD per 1M tokens; NULL means
--- the provider reports no cost (e.g. local Ollama models). `weight` skews how
--- often a model is picked. `name` and `image` (meta.profile_image_url) are
--- what mock.seed() writes to Open WebUI's model table; a NULL name leaves no
--- row (a deleted model), '' an unnamed one. Images include values the tracker
--- must refuse to serve (remote URL, SVG).
+-- Prices: USD per 1M tokens, NULL = no cost. name NULL = no model row
+-- (deleted), '' = unnamed. Some images must be refused (remote URL, SVG).
 CREATE TABLE IF NOT EXISTS mock.model (
 	id        text PRIMARY KEY,
 	price_in  numeric,
@@ -42,8 +27,7 @@ ON CONFLICT (id) DO UPDATE SET
 	name = EXCLUDED.name, image = EXCLUDED.image, price_in = EXCLUDED.price_in,
 	price_out = EXCLUDED.price_out, ollama = EXCLUDED.ollama, weight = EXCLUDED.weight;
 
--- Create or update an Open WebUI model entry. p_image becomes
--- meta.profile_image_url (Open WebUI stores data: URLs there).
+-- p_image becomes meta.profile_image_url.
 DROP FUNCTION IF EXISTS mock.add_model(text, text);
 CREATE OR REPLACE FUNCTION mock.add_model(p_id text, p_name text, p_image text DEFAULT NULL)
 RETURNS text LANGUAGE sql AS $$
@@ -72,9 +56,7 @@ RETURNS text LANGUAGE sql AS $$
 	SELECT p_id;
 $$;
 
--- Insert one assistant message (plus the user prompt that precedes it, as Open
--- WebUI would). Creates the user and chat on demand. Pass p_usage to store an
--- exact payload, e.g. to exercise provider aliases or malformed values.
+-- Inserts the user prompt too, as Open WebUI does. p_usage stores an exact payload.
 CREATE OR REPLACE FUNCTION mock.add_message(
 	p_model  text,
 	p_user   text        DEFAULT 'u-01',
@@ -114,23 +96,11 @@ BEGIN
 END;
 $$;
 
--- Remove all mock and Open WebUI rows.
 CREATE OR REPLACE FUNCTION mock.reset() RETURNS void LANGUAGE sql AS $$
 	TRUNCATE chat_message, chat, model, "user";
 $$;
 
--- Generate a deterministic, realistic-looking history ending now. Returns the
--- number of assistant messages inserted. Data is appended; call mock.reset()
--- first for a clean slate.
---
--- The mix intentionally covers the edge cases the tracker must handle:
---   * canonical usage with cost (most rows)
---   * Ollama-style rows: canonical tokens + native aliases, no cost
---   * legacy alias-only rows (prompt_tokens / completion_tokens)
---   * non-numeric cost values (must count as 0)
---   * NULL model_id, and models without a (named) model table entry
---   * user-role messages without usage (must be ignored)
---   * long-tailed chat lengths, and zero-cost chats on local models
+-- Deterministic, appends. Edge cases covered: see spec/data-model.md.
 CREATE OR REPLACE FUNCTION mock.seed(
 	p_days    int   DEFAULT 90,
 	p_users   int   DEFAULT 12,
@@ -181,9 +151,8 @@ BEGIN
 			* (0.7 + random() * 0.6));
 
 		FOR j IN 1..n LOOP
-			-- Skew towards the first users and towards office hours.
 			uid  := format('u-%s', lpad((1 + floor(p_users * random() ^ 2))::int::text, 2, '0'));
-			-- Chats live within a day; a few long ones and many short ones.
+			-- Few long chats, many short ones.
 			chat := format('c-%s-%s-%s', uid, d, floor(random() ^ 3 * 6)::int);
 			v_at := day_start + make_interval(
 				hours => CASE WHEN random() < 0.8 THEN 8 + floor(random() * 10) ELSE floor(random() * 24) END::int,
@@ -192,7 +161,7 @@ BEGIN
 				v_at := now() - make_interval(secs => floor(random() * 3600));
 			END IF;
 
-			-- Chats mostly stay on one model, picked (weighted) from the chat id.
+			-- Chats mostly stay on one model.
 			pick := 1 + CASE WHEN random() < 0.85
 				THEN abs(hashtext(chat)) % total_weight
 				ELSE floor(random() * total_weight)::int END;

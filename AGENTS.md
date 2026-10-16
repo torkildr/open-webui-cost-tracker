@@ -122,8 +122,10 @@ passing `make image` means those passed.
   proxy.
 - **Secrets**: never commit `.env` or real DSNs. Use `.env.example` for
   documentation.
-- **Comments**: only where they explain non-obvious intent, contracts, or
-  schema assumptions.
+- **Comments**: keep to a minimum, ideally one line, and only where they
+  explain non-obvious intent, contracts, or schema assumptions. Anything that
+  needs more than a line or two belongs in `spec/`, with at most a pointer
+  from the code.
 
 ## Quick facts
 

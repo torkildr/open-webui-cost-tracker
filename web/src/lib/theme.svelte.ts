@@ -1,6 +1,4 @@
-// Reactive view of the theme class set by the script in index.html, plus the
-// concrete colors the canvas-rendered charts need (ECharts cannot read CSS
-// variables). Hex values are Open WebUI's oklch grays converted to sRGB.
+// ECharts cannot read CSS variables: Open WebUI's oklch grays as sRGB hex.
 
 const gray = {
 	50: '#f8f8f8',

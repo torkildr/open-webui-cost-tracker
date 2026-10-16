@@ -9,29 +9,18 @@ import (
 	"time"
 )
 
-// Config holds runtime configuration, sourced entirely from environment
-// variables so the binary stays container-friendly.
 type Config struct {
-	// DatabaseURL is the effective Postgres DSN, assembled from DATABASE_URL
-	// and the DATABASE_* variables (see database.go). It contains the password:
-	// never log it.
+	// Contains the password: never log it.
 	DatabaseURL string
 	ListenAddr  string
 
-	// BasePath is the URL prefix the service is mounted under, e.g. "/cost".
-	// Normalized to a leading slash and no trailing slash; empty means root.
+	// "/cost" form; empty means root.
 	BasePath string
 
-	// AuthHeader is the name of the header injected by the upstream auth
-	// proxy (e.g. "X-Forwarded-User" or "X-Auth-Request-Email"). When empty,
-	// no header check is performed.
-	AuthHeader string
-	// AuthHeaderRequired controls whether a missing/empty header is rejected
-	// with 401. Defaults to true when AuthHeader is set.
+	// Set by the upstream auth proxy; empty disables the check.
+	AuthHeader         string
 	AuthHeaderRequired bool
 
-	// DefaultTimezone is used for day-bucketed aggregations when the request
-	// does not supply an explicit tz query parameter.
 	DefaultTimezone string
 
 	QueryTimeout time.Duration
@@ -66,8 +55,7 @@ func Load() (Config, error) {
 	return cfg, nil
 }
 
-// basePathSegment restricts BASE_PATH to unreserved URL characters, so the
-// value is safe to embed in HTML and needs no escaping in routes.
+// Unreserved URL characters only: safe in HTML and routes without escaping.
 var basePathSegment = regexp.MustCompile(`^[A-Za-z0-9._~-]+$`)
 
 func normalizeBasePath(v string) (string, error) {

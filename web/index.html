@@ -7,10 +7,7 @@
 		<meta name="theme-color" content="#171717" />
 		<title>Cost · Open WebUI</title>
 		<script>
-			// Follow Open WebUI's theme. When served from the same origin (see
-			// BASE_PATH) localStorage.theme is shared with Open WebUI; otherwise
-			// it is unset and the system preference applies. Runs before first
-			// paint to avoid a flash of the wrong theme.
+			// Open WebUI's localStorage.theme (same origin only), before first paint.
 			(() => {
 				const root = document.documentElement;
 				const media = window.matchMedia('(prefers-color-scheme: dark)');

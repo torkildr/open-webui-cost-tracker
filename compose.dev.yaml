@@ -1,13 +1,3 @@
-# Local development stack: mock Open WebUI Postgres + live-reloading API + Vite.
-#
-#   make dev            # or: docker compose -f compose.dev.yaml up --build
-#
-# UI:  http://localhost:5173   (Vite, hot reload, proxies /api to the api service)
-#      BASE_PATH=/cost make dev  serves everything under /cost/ instead
-#      AUTH_HEADER=X-Forwarded-Email DEV_AUTH_IDENTITY=user2@example.test make dev
-#                                acts as that user (Vite adds the header)
-# API: http://localhost:8080   (Go, rebuilt by air on change)
-# DB:  localhost:55432         (openwebui / password)
 name: owui-cost-tracker-dev
 
 services:
@@ -38,7 +28,6 @@ services:
       context: .
       dockerfile: dev/api.Dockerfile
     environment:
-      # Split variables (as Open WebUI names them); DATABASE_URL also works.
       DATABASE_HOST: db
       DATABASE_USER: openwebui
       DATABASE_PASSWORD: password
@@ -62,15 +51,13 @@ services:
   web:
     image: docker.io/library/node:24-alpine
     working_dir: /app
-    # Reinstall only when package-lock.json is newer than the installed tree.
-    # npm install (not ci) updates in place: the volume is shared with
-    # `make check`/`make test`, which must not wipe it under a running server.
+    # install, not ci: node_modules is shared with `make check`/`make test`.
     command: >-
       sh -c '[ node_modules/.package-lock.json -nt package-lock.json ] ||
       npm install --no-audit --no-fund; exec npm run dev -- --host 0.0.0.0'
     environment:
       API_PROXY_TARGET: http://api:8080
-      # Stand-in for the auth proxy: sends AUTH_HEADER: DEV_AUTH_IDENTITY.
+      # Stand-in for the auth proxy.
       AUTH_HEADER: ${AUTH_HEADER:-}
       DEV_AUTH_IDENTITY: ${DEV_AUTH_IDENTITY:-}
       BASE_PATH: ${BASE_PATH:-}

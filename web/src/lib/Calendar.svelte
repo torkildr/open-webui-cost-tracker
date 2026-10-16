@@ -1,8 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 
-	// One-month range calendar: the first click picks a day, the second
-	// completes the range (in either order).
 	interface Props {
 		from: Date | null;
 		to: Date | null;
@@ -13,7 +11,6 @@
 	const dayKey = (d: Date) => d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate();
 	const today = dayKey(new Date());
 
-	// Show the month of the range end initially.
 	const initial = untrack(() => to ?? from ?? new Date());
 	let month = $state(new Date(initial.getFullYear(), initial.getMonth(), 1));
 	let pending = $state<Date | null>(null);

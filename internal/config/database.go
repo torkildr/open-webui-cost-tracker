@@ -9,11 +9,7 @@ import (
 	"strings"
 )
 
-// databaseURL assembles the Postgres DSN. DATABASE_URL is the base; each of
-// the split variables that is set overrides that component. Names match Open
-// WebUI's, so its configuration can be reused (Open WebUI only applies them
-// when all are set, a subset of this behavior). DATABASE_SSLMODE and the
-// search_path from DATABASE_SCHEMA are tracker additions to the URL.
+// DATABASE_URL is the base; each set DATABASE_* overrides its component. See spec/configuration.md.
 func databaseURL() (string, error) {
 	base := os.Getenv("DATABASE_URL")
 	parts := map[string]string{}
@@ -30,8 +26,6 @@ func databaseURL() (string, error) {
 		return "", fmt.Errorf("DATABASE_URL or DATABASE_HOST is required")
 	}
 
-	// A keyword/value DSN ("host=… dbname=…") is passed through as-is; it
-	// cannot be merged with the split variables.
 	if base != "" && !strings.Contains(base, "://") {
 		if len(parts) > 0 {
 			return "", fmt.Errorf("DATABASE_URL must be a URL (postgresql://…) to combine it with DATABASE_* variables")
@@ -43,7 +37,7 @@ func databaseURL() (string, error) {
 	if base != "" {
 		var err error
 		if u, err = url.Parse(base); err != nil {
-			// The parse error would echo the URL, password included.
+			// The parse error would echo the password.
 			return "", fmt.Errorf("DATABASE_URL is not a valid URL")
 		}
 		if u.Scheme != "postgres" && u.Scheme != "postgresql" {
@@ -93,8 +87,7 @@ func databaseURL() (string, error) {
 		q.Set("sslmode", v)
 	}
 	if v := parts["SCHEMA"]; v != "" {
-		// pgx sends unknown parameters as runtime parameters: the tracker's
-		// unqualified table names then resolve in Open WebUI's schema.
+		// Sent by pgx as a runtime parameter; unqualified tables resolve there.
 		q.Set("search_path", v)
 	}
 	u.RawQuery = q.Encode()

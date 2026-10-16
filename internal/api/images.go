@@ -10,11 +10,9 @@ import (
 	"time"
 )
 
-// maxImageBytes bounds the decoded size of a served profile image.
 const maxImageBytes = 2 << 20
 
-// imageTypes are the raster formats served. SVG is excluded (it can carry
-// script), and the type is sniffed from the bytes, not taken from the URL.
+// No SVG (can carry script); the type is sniffed from the bytes.
 var imageTypes = map[string]bool{
 	"image/png":  true,
 	"image/jpeg": true,
@@ -22,9 +20,7 @@ var imageTypes = map[string]bool{
 	"image/gif":  true,
 }
 
-// decodeImageDataURL decodes a base64 data: URL holding a raster image.
-// Remote URLs and other values are rejected: serving them would mean
-// proxying or redirecting to third parties.
+// Only data: URLs; remote ones would mean proxying third parties.
 func decodeImageDataURL(s string) ([]byte, string, bool) {
 	rest, ok := strings.CutPrefix(s, "data:")
 	if !ok {
@@ -45,8 +41,6 @@ func decodeImageDataURL(s string) ([]byte, string, bool) {
 	return data, ctype, true
 }
 
-// handleModelImage serves a model's profile image from Open WebUI's model
-// table. 404 when there is none the tracker is willing to serve.
 func (s *Server) handleModelImage(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	if id == "" {

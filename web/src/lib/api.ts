@@ -113,7 +113,7 @@ async function getJSON<T>(path: string, params: Record<string, string | number |
 	const search = new URLSearchParams();
 	for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== '') search.set(k, String(v));
 
-	// Relative so it resolves against <base href> when mounted under BASE_PATH.
+	// Relative: resolves against <base href> (BASE_PATH).
 	const res = await fetch(`${path}?${search.toString()}`, {
 		headers: { Accept: 'application/json' }
 	});

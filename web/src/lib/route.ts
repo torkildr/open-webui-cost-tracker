@@ -1,7 +1,4 @@
-// URL <-> view state. The view is the path (relative to <base href>, i.e.
-// BASE_PATH), everything else is query parameters; defaults are omitted so
-// URLs stay short. The server answers any non-file path with index.html, so
-// every URL here survives a reload.
+// URL <-> view state; see spec/frontend.md.
 
 import type { GroupBy } from './api';
 import { defaultRange, resolve } from './timerange';
@@ -19,10 +16,7 @@ export interface Route {
 	metric: Metric;
 	sort: SortKey;
 	dir: SortDir;
-	/**
-	 * User filter: an Open WebUI user id, or `all`. Undefined means the
-	 * default and is omitted from the URL.
-	 */
+	/** Open WebUI user id or `all`; undefined is the default. */
 	user?: string;
 }
 
@@ -44,10 +38,7 @@ export function defaultSort(view: View): { sort: SortKey; dir: SortDir } {
 	return view === 'day' ? { sort: 'label', dir: 'desc' } : { sort: 'cost', dir: 'desc' };
 }
 
-/**
- * Parses the current location. `view` is undefined at the root (or an unknown
- * path) so the caller can fall back to the last-used view.
- */
+/** `view` is undefined at the root or an unknown path. */
 export function parseRoute(
 	loc: { pathname: string; search: string },
 	baseURI: string = document.baseURI
@@ -60,7 +51,7 @@ export function parseRoute(
 	const view = views[rel.replace(/\/+$/, '')];
 	if (view) out.view = view;
 
-	// Both ends or neither; ordering is checked when the range is resolved.
+	// Both ends or neither.
 	const from = q.get('from');
 	const to = q.get('to');
 	if (from && to && resolve(from, 'from') && resolve(to, 'to')) Object.assign(out, { from, to });
@@ -75,7 +66,6 @@ export function parseRoute(
 	return out;
 }
 
-/** Absolute URL for a route, under the current base path. */
 export function formatRoute(r: Route, baseURI: string = document.baseURI): string {
 	const q = new URLSearchParams();
 	if (r.from !== defaultRange.from || r.to !== defaultRange.to) {

@@ -31,8 +31,7 @@
 
 	$effect(() => {
 		if (chart && option) {
-			// An exception here would abort Svelte's whole update batch (including
-			// URL sync), so contain it to this chart.
+			// A throw here would abort Svelte's whole update batch, incl. URL sync.
 			try {
 				chart.setOption(option, true);
 			} catch (e) {

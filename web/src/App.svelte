@@ -45,9 +45,7 @@
 		{ id: 'chat', noun: 'Chat', title: 'Chats' }
 	];
 
-	// Last-used route (relative to the base path), resumed when landing on the
-	// root. Namespaced: when served from Open WebUI's origin, localStorage is
-	// shared.
+	// Namespaced: localStorage may be shared with Open WebUI's origin.
 	const storageKey = 'costTracker.lastRoute';
 	const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -78,9 +76,7 @@
 		return complete({});
 	}
 
-	// Opened from Open WebUI as a page (narrow screens, new tab) rather than
-	// inline: link back to where the user came from. Inline, Open WebUI's own
-	// sidebar is the way back.
+	// Back link only when opened as a page, not inline (D29).
 	const backHref = (() => {
 		if (window.self !== window.top) return null;
 		try {
@@ -95,21 +91,16 @@
 	const initial = initialRoute();
 	let view = $state<View>(initial.view);
 	let timeRange = $state<TimeRange>({ from: initial.from, to: initial.to });
-	// Bumped by the refresh button to re-resolve relative ranges.
+	// Re-resolves relative ranges.
 	let refreshTick = $state(0);
 	let metric = $state<Metric>(initial.metric);
 	let sortKey = $state<SortKey>(initial.sort);
 	let sortDir = $state<SortDir>(initial.dir);
-	// Route.user: undefined is the default (the caller, else all users).
 	let userParam = $state<string | undefined>(initial.user);
-	// Users with usage in the range, for the filter menu.
 	let users = $state<UserRef[]>([]);
 
-	// Series keys selected via the table; empty means all are shown.
-	// Cleared when the view changes.
+	// Empty means all are shown.
 	let selected = $state<Set<string>>(new Set());
-	// Models whose image 404'd (none, deleted, or not servable); shown as a
-	// placeholder so names stay aligned.
 	let missingImages = $state<Set<string>>(new Set());
 
 	let loading = $state(false);
@@ -127,24 +118,20 @@
 		user: userParam
 	});
 
-	// The caller's Open WebUI user; undefined until /api/me answers, null when
-	// there is none. Requests wait for it so the default filter is known.
+	// undefined until /api/me answers; requests wait for it.
 	let me = $state<UserRef | null | undefined>(undefined);
 	fetchMe()
 		.then((res) => (me = res.user))
 		.catch(() => (me = null));
 	const defaultUser = $derived(me?.id ?? allUsers);
 	const userFilter = $derived(userParam ?? defaultUser);
-	// The user view groups by user, so the filter does not apply there.
 	const filtersUser = $derived(view !== 'user');
-	// `user` request parameter for the current view; undefined for everyone.
 	const requestUser = $derived(filtersUser && userFilter !== allUsers ? userFilter : undefined);
 	function setUser(id: string) {
 		userParam = id === defaultUser ? undefined : id;
 	}
 
-	// Keep the URL in sync without adding history entries: Back leaves the
-	// dashboard (D30). The URL still survives reload and can be shared.
+	// replaceState: Back leaves the dashboard (D30).
 	$effect(() => {
 		const r = route;
 		const href = formatRoute(r);
@@ -164,7 +151,6 @@
 		selected = new Set();
 	}
 
-	// Tabs are real links (new tab, copy link); a plain click switches in place.
 	const tabHref = (id: View) => formatRoute({ ...route, view: id, ...defaultSort(id) });
 	function openTab(id: View, e: MouseEvent) {
 		if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -174,8 +160,7 @@
 		onViewChange();
 	}
 
-	// Reload whenever the query inputs change. Metric only affects the request
-	// in the chat view; elsewhere it, like sorting, is client-side.
+	// Metric only affects the request in the chat view.
 	let requestId = 0;
 	$effect(() => {
 		void refreshTick;
@@ -211,7 +196,6 @@
 			});
 	});
 
-	// Filter menu entries follow the range only.
 	let usersRequestId = 0;
 	$effect(() => {
 		void refreshTick;
@@ -227,8 +211,6 @@
 			});
 	});
 
-	// The caller and the selected user stay selectable without usage in the
-	// range.
 	const userOptions = $derived.by(() => {
 		const out = me ? [{ ...me, label: `${me.label} (you)` }] : [];
 		out.push(...users.filter((u) => u.id !== me?.id));
@@ -245,8 +227,7 @@
 		}
 	}
 
-	// The last response may still belong to the previous view while the next
-	// request is in flight; never render it against the new view.
+	// Never render a response from the previous view.
 	const usage = $derived(
 		view !== 'chat' && data?.range.groupBy === view && data.range.user === requestUser ? data : null
 	);
@@ -266,7 +247,6 @@
 	});
 
 	const group = $derived(groupOptions.find((g) => g.id === view)!);
-	// A single user's usage always has one user.
 	const showUsers = $derived(view !== 'user' && !requestUser);
 	const hourly = $derived(usage?.range.interval === 'hour');
 
@@ -279,7 +259,6 @@
 		hour: 'numeric'
 	});
 
-	// Buckets are calendar labels in `timezone`; parse them as local wall time.
 	const axisLabel = (t: string) => formatTimeBucket(t, dayFormat, hourFormat);
 	const tooltipLabel = (t: string) => formatTimeBucket(t, longFormat, longHourFormat);
 
@@ -299,8 +278,7 @@
 		const pick = (p: { cost: number; total_tokens: number }) => (m === 'cost' ? p.cost : p.total_tokens);
 		let series: Series[];
 		const present = g === 'day' ? d.rows.map((r) => r.key) : d.timeseries.map((p) => p.time);
-		// Fill empty buckets so bars keep a true time scale. Only possible when
-		// the buckets are in our own timezone (always, from this UI).
+		// Filling needs the buckets in our own timezone.
 		const filled =
 			d.range.timezone === timezone
 				? timeBuckets(new Date(d.range.from), new Date(d.range.to), g === 'day' ? 'day' : (d.range.interval as 'day' | 'hour'))
@@ -409,12 +387,10 @@
 	}
 
 	const chartData = $derived(buildSeries(usage, metric, view as GroupBy));
-	// Ignore selected names that are absent from the current data (e.g. after a
-	// range change), so a stale selection never empties the chart.
+	// A stale selection must never empty the chart.
 	const active = $derived(
 		new Set(chartData.series.map((s) => s.key).filter((k) => selected.has(k)))
 	);
-	// Rows are only linked to series when there is more than one to pick from.
 	const seriesByKey = $derived(
 		chartData.series.length > 1 ? new Map(chartData.series.map((s) => [s.key, s])) : new Map<string, Series>()
 	);
@@ -424,8 +400,6 @@
 		buildTimeOption(chartData.times, chartData.series, active, metric, theme.current)
 	);
 
-	// Click focuses one series (again to show all); Shift/Cmd/Ctrl+click adds or
-	// removes it from a multi-selection. An empty selection shows everything.
 	function selectSeries(key: string, e: MouseEvent) {
 		if (e.shiftKey || e.metaKey || e.ctrlKey) {
 			const next = new Set(selected);
@@ -437,12 +411,10 @@
 	}
 	const isShown = (key: string) => active.size === 0 || active.has(key);
 	const selectHint = 'Click to focus · Shift+click to select multiple';
-	// Keep Shift+click from selecting text.
 	const noShiftSelect = (e: MouseEvent) => e.shiftKey && e.preventDefault();
 	const totals = $derived(view === 'chat' ? chats?.totals : usage?.totals);
 	const totalCost = $derived(totals?.cost ?? 0);
 
-	// Rows in the selected series; the headline shows their sum.
 	const selection = $derived.by(() => {
 		if (!active.size) return null;
 		const picked = rows.filter((r) => {
@@ -454,7 +426,6 @@
 	const selectionLabel = $derived(
 		listNames(chartData.series.filter((s) => active.has(s.key)).map((s) => s.name))
 	);
-	// Whose usage the headline covers.
 	const scopeLabel = $derived.by(() => {
 		if (!requestUser) return 'All users';
 		if (requestUser === me?.id) return 'You';
@@ -524,7 +495,6 @@
 		</div>
 	</div>
 
-	<!-- Open WebUI's workspace tab style. -->
 	<nav class="flex gap-1 -mx-1.5 mt-1 mb-3 scrollbar-hidden overflow-x-auto text-sm font-medium" aria-label="Views">
 		{#each groupOptions as o (o.id)}
 			<a
@@ -548,8 +518,7 @@
 		<div class="px-0.5 pb-4">
 			<div class="flex flex-wrap items-center gap-x-1.5 text-xs text-gray-500 dark:text-gray-400">
 				{#if filtersUser}
-					<!-- The scope label is the user filter: a transparent native select
-					     over it opens the platform picker (a sheet on phones). -->
+					<!-- Transparent native select over the label (platform picker on phones). -->
 					<label
 						class="relative -m-1 p-1 flex items-center gap-0.5 min-w-0 rounded-sm text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white focus-within:ring-1 focus-within:ring-gray-300 dark:focus-within:ring-gray-700 transition"
 					>
@@ -656,7 +625,6 @@
 								<td class="px-3 py-1 font-normal text-gray-900 dark:text-white">
 									<div class="flex items-center gap-2 max-w-[20rem]">
 										{#if s}
-											<!-- Keyboard access to the same action as a click on the row. -->
 											<button
 												type="button"
 												class="size-1.5 shrink-0 rounded-full outline-offset-2"

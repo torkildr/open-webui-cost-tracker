@@ -13,8 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	// Embed the IANA timezone database so time.LoadLocation works on a
-	// minimal (distroless) image.
+	// distroless has no zoneinfo.
 	_ "time/tzdata"
 
 	"owui-cost-tracker/internal/api"
@@ -34,7 +33,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	// `tracker healthcheck`: container HEALTHCHECK for the shell-less image.
+	// Container HEALTHCHECK: the image has no shell.
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		os.Exit(healthcheck(cfg))
 	}
@@ -91,8 +90,6 @@ func healthcheck(cfg config.Config) int {
 	return 0
 }
 
-// connect waits for the database to become reachable, tolerating a slow
-// startup ordering in compose.
 func connect(ctx context.Context, url string) (*store.Store, error) {
 	var lastErr error
 	for attempt := 0; attempt < 30; attempt++ {
