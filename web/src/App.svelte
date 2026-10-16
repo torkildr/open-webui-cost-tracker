@@ -3,6 +3,7 @@
 	import ChatDistribution from './lib/ChatDistribution.svelte';
 	import {
 		fetchChatDistribution,
+		fetchMe,
 		fetchUsage,
 		fetchUsers,
 		modelImageURL,
@@ -85,7 +86,7 @@
 	let metric = $state<Metric>(initial.metric);
 	let sortKey = $state<SortKey>(initial.sort);
 	let sortDir = $state<SortDir>(initial.dir);
-	// Route.user: undefined is the default (all users).
+	// Route.user: undefined is the default (the caller, else all users).
 	let userParam = $state<string | undefined>(initial.user);
 	// Users with usage in the range, for the filter menu.
 	let users = $state<UserRef[]>([]);
@@ -112,7 +113,13 @@
 		user: userParam
 	});
 
-	const defaultUser = allUsers;
+	// The caller's Open WebUI user; undefined until /api/me answers, null when
+	// there is none. Requests wait for it so the default filter is known.
+	let me = $state<UserRef | null | undefined>(undefined);
+	fetchMe()
+		.then((res) => (me = res.user))
+		.catch(() => (me = null));
+	const defaultUser = $derived(me?.id ?? allUsers);
 	const userFilter = $derived(userParam ?? defaultUser);
 	// The user view groups by user, so the filter does not apply there.
 	const filtersUser = $derived(view !== 'user');
@@ -183,6 +190,7 @@
 	let requestId = 0;
 	$effect(() => {
 		void refreshTick;
+		if (me === undefined) return;
 		const resolved = resolveRange(timeRange);
 		if (!resolved.ok) {
 			error = 'Invalid time range';
@@ -230,12 +238,15 @@
 			});
 	});
 
-	// The selected user stays selectable when it has no usage in the range.
-	const userOptions = $derived(
-		userFilter === allUsers || users.some((u) => u.id === userFilter)
-			? users
-			: [...users, { id: userFilter, label: userFilter }]
-	);
+	// The caller and the selected user stay selectable without usage in the
+	// range.
+	const userOptions = $derived.by(() => {
+		const out = me ? [{ ...me, label: `${me.label} (you)` }] : [];
+		out.push(...users.filter((u) => u.id !== me?.id));
+		if (userFilter !== allUsers && !out.some((u) => u.id === userFilter))
+			out.push({ id: userFilter, label: userFilter });
+		return out;
+	});
 
 	function toggleSort(key: SortKey) {
 		if (sortKey === key) sortDir = sortDir === 'asc' ? 'desc' : 'asc';

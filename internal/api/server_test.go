@@ -282,3 +282,15 @@ func TestAccessLogSkipsHealthyProbes(t *testing.T) {
 		t.Errorf("failed probe not logged: %q", logs)
 	}
 }
+
+func TestMeWithoutIdentityDoesNotReachStore(t *testing.T) {
+	for _, cfg := range []config.Config{
+		{},
+		{AuthHeader: "X-Email", AuthHeaderRequired: false},
+	} {
+		rec := get(t, newTestServer(cfg), "/api/me")
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"identity":null,"user":null}` {
+			t.Errorf("%+v: %d %s", cfg, rec.Code, rec.Body.String())
+		}
+	}
+}

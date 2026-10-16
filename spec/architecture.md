@@ -145,6 +145,9 @@ Browser :5173 ──▶ web (node:24, Vite HMR) ──/api──▶ api (golang:
   restarts are fast and host artifacts never leak into the containers.
 - The `db` healthcheck uses TCP so the API waits until init scripts
   (including seeding) have finished.
+- `AUTH_HEADER` + `DEV_AUTH_IDENTITY` make Vite's proxy add the identity
+  header, to exercise the "my usage" default (see
+  [configuration.md](configuration.md#authentication-model)).
 - The mock schema is the subset of Open WebUI tables the tracker reads; see
   [data-model.md](data-model.md#mock-database-development).
 

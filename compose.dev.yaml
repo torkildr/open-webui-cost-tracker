@@ -4,6 +4,8 @@
 #
 # UI:  http://localhost:5173   (Vite, hot reload, proxies /api to the api service)
 #      BASE_PATH=/cost make dev  serves everything under /cost/ instead
+#      AUTH_HEADER=X-Forwarded-Email DEV_AUTH_IDENTITY=user2@example.test make dev
+#                                acts as that user (Vite adds the header)
 # API: http://localhost:8080   (Go, rebuilt by air on change)
 # DB:  localhost:55432         (openwebui / password)
 name: owui-cost-tracker-dev
@@ -44,6 +46,7 @@ services:
       DATABASE_SSLMODE: disable
       BASE_PATH: ${BASE_PATH:-}
       AUTH_HEADER: ${AUTH_HEADER:-}
+      AUTH_HEADER_REQUIRED: ${AUTH_HEADER_REQUIRED:-}
       DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-UTC}
       MAX_SERIES: ${MAX_SERIES:-8}
     volumes:
@@ -67,6 +70,9 @@ services:
       npm install --no-audit --no-fund; exec npm run dev -- --host 0.0.0.0'
     environment:
       API_PROXY_TARGET: http://api:8080
+      # Stand-in for the auth proxy: sends AUTH_HEADER: DEV_AUTH_IDENTITY.
+      AUTH_HEADER: ${AUTH_HEADER:-}
+      DEV_AUTH_IDENTITY: ${DEV_AUTH_IDENTITY:-}
       BASE_PATH: ${BASE_PATH:-}
       VITE_USE_POLLING: '1'
     volumes:

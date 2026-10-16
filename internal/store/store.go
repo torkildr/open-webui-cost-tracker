@@ -2,10 +2,12 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -360,6 +362,27 @@ ORDER BY 2, 1`
 		out = append(out, u)
 	}
 	return out, rows.Err()
+}
+
+// UserByIdentity resolves an auth proxy identity to an Open WebUI user by id
+// or by email (case-insensitive), preferring an id match. It returns nil when
+// no user matches.
+func (s *Store) UserByIdentity(ctx context.Context, identity string) (*UserRef, error) {
+	q := `
+SELECT usr.id, ` + userLabel("usr.id") + `
+FROM "user" usr
+WHERE usr.id = $1 OR lower(usr.email) = lower($1)
+ORDER BY usr.id = $1 DESC, usr.id
+LIMIT 1`
+	var u UserRef
+	err := s.pool.QueryRow(ctx, q, identity).Scan(&u.ID, &u.Label)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
 }
 
 // qualifyTotal prefixes unqualified columns in totalExpr with the `u` alias.

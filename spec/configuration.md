@@ -129,6 +129,10 @@ Given `AUTH_HEADER=X-Auth-Request-Email`:
 2. The tracker requires the header to be present (`401` otherwise, when
    `AUTH_HEADER_REQUIRED=true`).
 3. The identity is included in the access log line for every request.
+4. `GET /api/me` maps the identity to an Open WebUI user (by id, else by
+   email, case-insensitive) and the dashboard defaults its user filter to
+   that user. Headers carrying something else (e.g. a username) simply map
+   to no user, and the dashboard defaults to all users.
 
 What this means:
 
@@ -138,10 +142,16 @@ What this means:
 - If `AUTH_HEADER` is empty, all endpoints are open. That is only appropriate
   on an isolated network.
 - There is no authorization/role model: any authenticated user can see all
-  usage data.
+  usage data. Defaulting to the caller's own usage is a convenience, not a
+  restriction.
 
 Common header names: `X-Forwarded-User`, `X-Forwarded-Email`,
-`X-Auth-Request-Email`.
+`X-Auth-Request-Email`. Prefer an email header so the identity maps to an
+Open WebUI user.
+
+In the dev stack, `DEV_AUTH_IDENTITY` (with `AUTH_HEADER`) makes Vite's
+`/api` proxy add the header, standing in for the auth proxy. It exists only in
+`web/vite.config.ts`; the server has no equivalent.
 
 ## Deployment notes
 

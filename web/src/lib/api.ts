@@ -142,6 +142,17 @@ export function fetchUsers(q: RangeQuery): Promise<{ users: UserRef[] }> {
 	return getJSON('api/users', { ...q });
 }
 
+export interface MeResponse {
+	/** AUTH_HEADER value; null without an identity. */
+	identity: string | null;
+	/** The Open WebUI user matching the identity by id or email. */
+	user: UserRef | null;
+}
+
+export function fetchMe(): Promise<MeResponse> {
+	return getJSON('api/me', {});
+}
+
 /** Profile image from Open WebUI's model table; 404 when there is none. */
 export function modelImageURL(id: string): string {
 	return `api/model-image?${new URLSearchParams({ id })}`;

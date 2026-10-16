@@ -79,6 +79,19 @@ follow the `user` grouping (`name` → `email` → id). Messages without a
 { "users": [{ "id": "6f1c…", "label": "Alice" }, { "id": "a83e…", "label": "bob@example.com" }] }
 ```
 
+## `GET /api/me`
+
+The caller's identity (the `AUTH_HEADER` value) and the Open WebUI user it
+maps to: matched against `"user".id`, else `"user".email`
+(case-insensitive). The dashboard uses it as the default user filter.
+
+```json
+{ "identity": "alice@example.com", "user": { "id": "6f1c…", "label": "Alice" } }
+```
+
+`identity` is `null` without `AUTH_HEADER` (or when the header is absent and
+not required); `user` is `null` when nothing matches.
+
 ## `GET /api/summary`
 
 Range totals only.

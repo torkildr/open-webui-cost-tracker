@@ -119,7 +119,8 @@ Svelte 5 runes throughout.
 | `refreshTick`              | Bumped by the refresh button to re-resolve and reload.         |
 | `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). |
 | `metric`                   | `cost \| tokens`; client-side except in the `chat` view.      |
-| `userParam`                | `Route.user`: a user id, `all`, or undefined for the default (all users). |
+| `userParam`                | `Route.user`: a user id, `all`, or undefined for the default (the caller, else all users). |
+| `me`                       | The caller's user from `/api/me`; `undefined` while loading, `null` if none. |
 | `users`                    | Users with usage in the range (`/api/users`), for the filter menu. |
 | `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
 | `selected`                 | Series keys selected via the table (empty = all shown); reset when `view` changes. Not in the URL. |
@@ -146,9 +147,15 @@ Behavior:
 
 ## User filter
 
-A native select listing "All users" and the users with usage in the range
-(`/api/users`, reloaded with the range). The selected user stays listed (by
-id) when it has no usage in the range.
+A native select listing "All users", the caller ("Name (you)", from
+`/api/me`), and the users with usage in the range (`/api/users`, reloaded
+with the range). The caller and the selected user stay listed when they have
+no usage in the range.
+
+- **Default:** the caller's Open WebUI user when `/api/me` resolves one,
+  otherwise all users. The default is not written to the URL; choosing
+  "All users" while a caller is known writes `user=all`. Data requests wait
+  for `/api/me` so the first load already uses the default.
 
 - Applies to the `model`, `day` and `chat` views: requests carry `user`, and
   responses whose `range.user` differs from the current filter are not
@@ -284,7 +291,7 @@ A thin ECharts wrapper:
 - Requests use the **relative** URL `api/usage`, resolved against
   `<base href>` so the app works under any `BASE_PATH`.
 - Throws `Error` with the backend's `error` field on non-2xx.
-- Calls `/api/usage`, `/api/chat-distribution` and `/api/users`; model images
+- Calls `/api/me`, `/api/usage`, `/api/chat-distribution` and `/api/users`; model images
   load from `/api/model-image`.
 
 ## Build, base path & dev server

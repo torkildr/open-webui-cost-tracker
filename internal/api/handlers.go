@@ -130,6 +130,23 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"users": users})
 }
 
+// handleMe reports the caller's identity from AUTH_HEADER and the Open WebUI
+// user it maps to, so the dashboard can default to the caller's own usage.
+// Both are null when there is no identity or no matching user.
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	identity := strings.TrimSpace(s.user(r))
+	if identity == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"identity": nil, "user": nil})
+		return
+	}
+	u, err := s.store.UserByIdentity(r.Context(), identity)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"identity": identity, "user": u})
+}
+
 func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	rng, err := s.parseRange(r)
 	if err != nil {

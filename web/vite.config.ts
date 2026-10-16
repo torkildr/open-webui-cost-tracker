@@ -7,6 +7,9 @@ const apiTarget = process.env.API_PROXY_TARGET ?? 'http://localhost:8080';
 // Mirrors the server's BASE_PATH in dev. Production builds use relative URLs
 // and the server injects <base href>, so one build works under any prefix.
 const basePath = (process.env.BASE_PATH ?? '').replace(/^\/*/, '/').replace(/\/+$/, '');
+// Dev only: act as the auth proxy and send AUTH_HEADER: DEV_AUTH_IDENTITY.
+const authHeader = process.env.AUTH_HEADER;
+const devIdentity = process.env.DEV_AUTH_IDENTITY;
 
 export default defineConfig(({ command }) => ({
 	base: command === 'serve' ? `${basePath}/` : './',
@@ -30,7 +33,10 @@ export default defineConfig(({ command }) => ({
 		port: 5173,
 		strictPort: true,
 		proxy: {
-			[`${basePath}/api`]: apiTarget
+			[`${basePath}/api`]: {
+				target: apiTarget,
+				headers: authHeader && devIdentity ? { [authHeader]: devIdentity } : undefined
+			}
 		},
 		// Bind mounts from a macOS host do not reliably deliver inotify events.
 		watch: process.env.VITE_USE_POLLING ? { usePolling: true, interval: 300 } : undefined

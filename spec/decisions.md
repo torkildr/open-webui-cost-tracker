@@ -722,6 +722,33 @@ link target.
 
 ---
 
+## D28. Default to the caller's own usage
+
+**Context.** Most visitors want their own spend first. The tracker knows the
+caller only through the auth proxy header (D8), whose value is typically an
+email, while usage rows carry Open WebUI user ids.
+
+**Decision.** Add a `user` filter to the aggregation endpoints (applied in the
+shared CTE) and `GET /api/me`, which maps the `AUTH_HEADER` value to a
+`"user"` row by id or case-insensitive email. The dashboard defaults the
+filter to that user; "All users" is one click away and is kept in the URL as
+`user=all`. When nothing maps, the default is all users.
+
+**Rationale.** Reuses the existing identity without handling credentials. A
+URL without `user` meaning "me" keeps links short and makes a shared link show
+the recipient's own view, which matches the intent of the default.
+
+**Consequences.**
+
+- Not an authorization boundary: anyone can still select any user or all
+  users (D8 unchanged).
+- Identity headers that are neither an id nor an email (usernames) never map;
+  configure an email header to get the default.
+- The user filter is a native select; very large user lists may need a
+  searchable picker (open question 15).
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -756,3 +783,6 @@ Tracked as potential future work; none are required for the MVP.
 14. **Sidebar-injection coverage.** The `owui/link.js` DOM insertion (D27) is
     manual only and tied to Open WebUI v0.12.2 selectors; there is no test that
     fails when Open WebUI changes its sidebar.
+15. **User picker at scale.** The user filter is a native select of every user
+    with usage in the range; deployments with hundreds of users may want a
+    searchable combobox.

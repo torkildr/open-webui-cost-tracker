@@ -250,6 +250,24 @@ func TestUsers(t *testing.T) {
 	}
 }
 
+func TestUserByIdentity(t *testing.T) {
+	s := requireDB(t)
+	ctx := context.Background()
+	for identity, want := range map[string]string{
+		"u-a":                "Alice",
+		"ALICE@example.test": "Alice",
+		"bob@example.test":   "bob@example.test",
+	} {
+		got, err := s.UserByIdentity(ctx, identity)
+		if err != nil || got == nil || got.Label != want {
+			t.Errorf("UserByIdentity(%q) = %+v, %v; want %s", identity, got, err, want)
+		}
+	}
+	if got, err := s.UserByIdentity(ctx, "nobody@example.test"); got != nil || err != nil {
+		t.Errorf("unknown identity = %+v, %v; want nil", got, err)
+	}
+}
+
 func TestUserFilter(t *testing.T) {
 	s := requireDB(t)
 	ctx := context.Background()

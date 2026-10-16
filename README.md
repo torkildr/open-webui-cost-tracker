@@ -143,7 +143,10 @@ make dev     # foreground; or `make up` / `make down`
 Ports are overridable with `WEB_PORT`, `API_PORT`, `DB_PORT`.
 `BASE_PATH=/cost make dev` serves everything under `/cost/`, as in production. Seeding on first
 start is controlled by `MOCK_SEED` (`0` to start empty), `MOCK_SEED_DAYS`,
-`MOCK_SEED_USERS`, `MOCK_SEED_PER_DAY`. Dev databases created before the
+`MOCK_SEED_USERS`, `MOCK_SEED_PER_DAY`.
+`AUTH_HEADER=X-Forwarded-Email DEV_AUTH_IDENTITY=user2@example.test make dev`
+makes Vite send that header like an auth proxy would, so the dashboard
+defaults to that mock user. Dev databases created before the
 `model` table was mocked need `make reseed` for model names and images.
 
 ### Mock data
