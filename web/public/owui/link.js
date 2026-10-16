@@ -1,36 +1,10 @@
-/*
- * Open WebUI sidebar entry that links back to the cost tracker.
- *
- * Open WebUI loads /static/loader.js on every page and ships it empty as a
- * customization hook (see open-webui/backend/open_webui/config.py). The reverse
- * proxy rewrites that path to {BASE_PATH}/owui/link.js, so this file is
- * executed inside the Open WebUI SPA.
- *
- * It is served like any other embedded static asset; the __BASE_PATH__ token is
- * replaced at startup (see internal/api/assets.go). Keep the rewrite target in
- * sync with that asset path.
- *
- * Open WebUI is a Svelte SPA: the sidebar is rendered client-side and rebuilt
- * on navigation, so rather than inserting the entry once we (re)insert it
- * whenever it disappears.
- *
- * A plain click shows the dashboard inline: an iframe fixed over Open WebUI's
- * content area, right of the sidebar, so the sidebar keeps working as the way
- * back. Following any other sidebar link (or any navigation) closes it.
- * Opening it adds a history entry, so Back closes it and Forward or a reload
- * reopens it. The iframe is appended to <body>, outside the DOM Svelte
- * manages. On narrow
- * screens, and for modified clicks (new tab/window), the link navigates for
- * real; rel="external" keeps SvelteKit's router from handling the
- * {BASE_PATH}/ URL itself.
- */
+// Open WebUI sidebar entry and inline dashboard; see spec/integration.md.
 (() => {
 	'use strict';
 
 	const BASE = '__BASE_PATH__';
 	const LABEL = 'Cost';
-	// Open WebUI's `mobile` breakpoint (Tailwind md); its sidebar overlays the
-	// content there, so the dashboard opens as a page instead.
+	// Open WebUI's mobile breakpoint; below it the link navigates instead.
 	const NARROW = window.matchMedia('(max-width: 767px)');
 	// Below Open WebUI's modals and mobile sidebar (z-40/z-50).
 	const Z_INDEX = '30';
@@ -44,9 +18,7 @@
 		<path d="M17.5 16.5v-3" />
 	</svg>`;
 
-	// Full-width entry for the expanded sidebar. Classes mirror Open WebUI's
-	// #sidebar-new-chat-button and pinned menu items so it looks native (and so
-	// Tailwind has already generated the utilities).
+	// Classes copied from Open WebUI's own items, so its CSS already has them.
 	const expandedEntry = () => {
 		const el = document.createElement('div');
 		el.id = 'sidebar-cost-entry';
@@ -61,9 +33,6 @@
 		return el;
 	};
 
-	// Icon-only entry for the collapsed sidebar rail. The rail nests its nav
-	// items inside the sidebar-toggle <button>, so this is inserted as its
-	// sibling instead.
 	const railEntry = () => {
 		const el = document.createElement('div');
 		el.id = 'sidebar-cost-entry-rail';
@@ -75,19 +44,14 @@
 		return el;
 	};
 
-	let frame = null; // the inline dashboard, while shown
-	let openedAt = ''; // location.href when it was opened
-	// Marks the history entry pushed on open. The entry keeps SvelteKit's own
-	// state (its history index), so its router treats returning to it as
-	// returning to the page underneath rather than an unknown entry.
+	let frame = null;
+	let openedAt = '';
+	// Set on the history entry pushed on open, next to SvelteKit's own state.
 	const STATE_KEY = 'costTrackerInline';
 	const inlineEntry = () => !!history.state?.[STATE_KEY];
-	let observed = null; // sidebar element under resizeObserver
+	let observed = null;
 
-	// Track the sidebar's right edge: it changes width when collapsed to the
-	// rail, resized, or animated. The expanded sidebar's resize handle
-	// (#sidebar-resizer) overhangs that edge and is only grabbable on the
-	// overhang, so start after it.
+	// Start right of the sidebar and of its resize handle, which overhangs it.
 	const place = () => {
 		if (!frame) {
 			return;
@@ -101,7 +65,6 @@
 	};
 	const resizeObserver = new ResizeObserver(place);
 
-	// Highlight the entry while the dashboard is shown.
 	const mark = () => {
 		for (const a of document.querySelectorAll('[data-cost-entry] a')) {
 			const target = a.querySelector('[data-cost-highlight]') ?? a;
@@ -164,8 +127,7 @@
 	};
 
 	const ensure = () => {
-		// #sidebar is whichever sidebar Open WebUI is currently showing: the
-		// expanded nav when open, the icon rail when collapsed.
+		// #sidebar is the expanded nav or the collapsed rail, whichever is shown.
 		const sidebar = document.getElementById('sidebar');
 		if (sidebar !== observed) {
 			if (observed) {
@@ -192,16 +154,12 @@
 		mark();
 	};
 
-	// Any Open WebUI navigation closes the dashboard: either the URL changes,
-	// or (e.g. "New Chat" while already on /) another sidebar link is
-	// followed.
 	const closeOnNavigation = () => {
 		if (frame && location.href !== openedAt) {
 			close();
 		}
 	};
-	// SvelteKit replaces the entry's state on startup (after a reload) without
-	// keeping other keys; mark it again while the dashboard is shown.
+	// SvelteKit drops STATE_KEY when it replaces the state on startup.
 	const remark = () => {
 		if (frame && location.href === openedAt && !inlineEntry()) {
 			history.replaceState({ ...history.state, [STATE_KEY]: true }, '');
@@ -214,6 +172,7 @@
 			close();
 		}
 	};
+	// Covers "New Chat" while already on /, which does not change the URL.
 	const closeOnSidebarLink = (e) => {
 		const a = e.target instanceof Element ? e.target.closest('#sidebar a[href]') : null;
 		if (frame && a && !a.closest('[data-cost-entry]') && !(e.metaKey || e.ctrlKey || e.shiftKey)) {
