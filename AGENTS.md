@@ -118,9 +118,9 @@ passing `make image` means those passed.
   Analytics conventions (see `spec/frontend.md#design-language`); check new UI
   in both light and dark. Keep all URLs relative so `BASE_PATH` keeps working.
 - **Auth**: never implement credential handling. Auth is delegated to an
-  upstream proxy via `AUTH_HEADER`; the tracker only checks presence and logs
-  the identity. Do not expose the service on a public interface without a
-  proxy.
+  upstream proxy via `AUTH_HEADER`; the tracker checks presence, resolves the
+  identity to an Open WebUI user, and scopes all usage data to that user
+  (D33). Do not expose the service on a public interface without a proxy.
 - **Secrets**: never commit `.env` or real DSNs. Use `.env.example` for
   documentation.
 - **Comments**: keep to a minimum, ideally one line, and only where they

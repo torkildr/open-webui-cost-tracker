@@ -121,9 +121,9 @@ Svelte 5 runes throughout.
 | `refreshTick`              | Bumped by the refresh button to re-resolve and reload.         |
 | `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). |
 | `metric`                   | `cost \| tokens`; client-side except in the `chat` view.      |
-| `userParam`                | `Route.user`: a user id, `all`, or undefined for the default (the caller, else all users). |
-| `me`                       | The caller's user from `/api/me`; `undefined` while loading, `null` if none. |
-| `users`                    | Users with usage in the range (`/api/users`), for the filter menu. |
+| `userParam`                | `Route.user`: a user id, `all`, or undefined for the default (the caller, else all users). Cleared when the caller is scoped (D33). |
+| `meRes`                    | The whole `/api/me` response; `undefined` while loading. `me` (the user) and `scoped` (`scope === 'self'`) derive from it. |
+| `users`                    | Users with usage in the range (`/api/users`), for the filter menu. Not fetched while scoped. |
 | `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
 | `selected`                 | Series keys selected via the table (empty = all shown); reset when `view` changes. Not in the URL. |
 | `loading`, `error`, `data` | Request state and last successful response.                    |
@@ -152,8 +152,10 @@ Behavior:
 The large cost always matches what the chart shows:
 
 - A scope line above it says whose usage it is: `All users`, `You` (the
-  caller), or the filtered user's name. Outside the `user` view it is the
-  [user filter](#user-filter), with a chevron. With a table selection it continues
+  caller, or any scoped caller, D33), or the filtered user's name. Outside
+  the `user` view it is the [user filter](#user-filter) with a chevron —
+  unless the caller is scoped, in which case it is plain text there too.
+  With a table selection it continues
   `› GPT-4o and Claude Sonnet 4` (`A, B and N more` beyond two) and a
   "Show all" link.
 - With a selection, the cost is the sum of the selected rows (all rows folded
@@ -161,8 +163,8 @@ The large cost always matches what the chart shows:
   total (`45.9% of $44.89`). Requests, tokens and cost per request are summed
   likewise (`lib/series.ts` `sumRows`); users and chats are distinct counts,
   so they are shown only when one row is selected.
-- The users count is hidden whenever it is trivially 1 (a user filter, or a
-  selected user in the `user` view).
+- The users count is hidden whenever it is trivially 1 (a user filter, a
+  scoped caller, or a selected user in the `user` view).
 
 ## User filter
 
@@ -185,6 +187,13 @@ no usage in the range.
 - While a user is selected, the per-row and total "users" counts are hidden
   (always 1).
 - Kept in the URL (`user`), so it survives view switches and reloads.
+
+**Scoped callers** (`scope === "self"`, D33) have no filter at all: the server
+enforces their own user on every request, so the select and the users
+column/stat are hidden, the scope label is plain `You`, `/api/users` is not
+fetched, and a `user` parameter left in the URL (e.g. a bookmark from an
+unscoped deployment) is dropped. Stale-response checks ignore `range.user`
+while scoped: the echoed id is always the caller's own.
 
 ## Time picker
 

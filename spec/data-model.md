@@ -75,7 +75,9 @@ CASE WHEN json_typeof(usage->'input_tokens') = 'number'
 
 The CTE takes `$1`/`$2` (range, epoch seconds) and `$3` (user id, `''` for
 all users) from `store.Filter`, so the user filter applies to every
-aggregation; query-specific parameters start at `$4`.
+aggregation; query-specific parameters start at `$4`. The `Models` and `Users`
+queries apply the same `$3` filter outside the CTE, so an authenticated caller
+(D33) only ever sees their own rows.
 
 Design notes:
 

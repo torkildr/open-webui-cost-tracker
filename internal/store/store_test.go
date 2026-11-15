@@ -228,18 +228,28 @@ func TestTimeseriesHourly(t *testing.T) {
 
 func TestModels(t *testing.T) {
 	s := requireDB(t)
-	got, err := s.Models(context.Background(), janFrom, janTo)
+	got, err := s.Models(context.Background(), jan)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := "claude-sonnet-4,gpt-4o,llama3.1:8b"; strings.Join(got, ",") != want {
 		t.Errorf("Models = %v, want %s", got, want)
 	}
+
+	// Scoped to Bob: c2 (llama) and c3 (gpt-4o; the NULL-model row is not a
+	// distinct model id).
+	got, err = s.Models(context.Background(), Filter{From: janFrom, To: janTo, UserID: "u-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "gpt-4o,llama3.1:8b"; strings.Join(got, ",") != want {
+		t.Errorf("Models(u-b) = %v, want %s", got, want)
+	}
 }
 
 func TestUsers(t *testing.T) {
 	s := requireDB(t)
-	got, err := s.Users(context.Background(), janFrom, janTo)
+	got, err := s.Users(context.Background(), jan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +257,24 @@ func TestUsers(t *testing.T) {
 	want := []UserRef{{ID: "u-a", Label: "Alice"}, {ID: "u-b", Label: "bob@example.test"}}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("Users = %+v, want %+v", got, want)
+	}
+
+	// Scoped to Bob: only the caller is listed.
+	got, err = s.Users(context.Background(), Filter{From: janFrom, To: janTo, UserID: "u-b"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != (UserRef{ID: "u-b", Label: "bob@example.test"}) {
+		t.Errorf("Users(u-b) = %+v, want only bob", got)
+	}
+
+	// An unknown user id yields no rows, not everyone.
+	got, err = s.Users(context.Background(), Filter{From: janFrom, To: janTo, UserID: "nobody"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Errorf("Users(nobody) = %+v, want none", got)
 	}
 }
 

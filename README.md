@@ -64,7 +64,7 @@ All configuration is via environment variables:
 | `DATABASE_SSLMODE`, `DATABASE_SCHEMA` | — | `sslmode`; schema of Open WebUI's tables (`search_path`). |
 | `LISTEN_ADDR`          | `:8080`  | HTTP bind address.                                                 |
 | `BASE_PATH`            | —        | URL prefix to serve under, e.g. `/cost` (proxy keeps the prefix).  |
-| `AUTH_HEADER`          | —        | Header set by your auth proxy; empty disables the check.           |
+| `AUTH_HEADER`          | —        | Header set by your auth proxy; empty disables auth and scoping.    |
 | `AUTH_HEADER_REQUIRED` | `true`\* | Return `401` when the header is missing.                           |
 | `DEFAULT_TIMEZONE`     | `UTC`    | Timezone for day/hour buckets (overridable per request).           |
 | `MAX_SERIES`           | `8`      | Distinct time-series keys shown; the rest are folded into `other`. |
@@ -72,10 +72,13 @@ All configuration is via environment variables:
 
 \* defaults to `true` when `AUTH_HEADER` is set.
 
-Authentication is delegated to an upstream auth proxy. The tracker simply
-requires that the proxy-injected header (e.g. `X-Auth-Request-Email`) is
-present, and logs the identity with each request. Put it behind your existing
-SSO/auth proxy; do not expose it directly to the internet without one.
+Authentication is delegated to an upstream auth proxy. The tracker requires
+that the proxy-injected header (e.g. `X-Auth-Request-Email`) is present, logs
+the identity with each request, and **scopes all usage data to the Open WebUI
+user the identity maps to** (by user id or email). Other users' data is never
+returned to a scoped caller; an identity that maps to no user gets `403`. Put
+it behind your existing SSO/auth proxy; do not expose it directly to the
+internet without one.
 
 ## API
 
@@ -145,8 +148,9 @@ Ports are overridable with `WEB_PORT`, `API_PORT`, `DB_PORT`.
 start is controlled by `MOCK_SEED` (`0` to start empty), `MOCK_SEED_DAYS`,
 `MOCK_SEED_USERS`, `MOCK_SEED_PER_DAY`.
 `AUTH_HEADER=X-Forwarded-Email DEV_AUTH_IDENTITY=user2@example.test make dev`
-makes Vite send that header like an auth proxy would, so the dashboard
-defaults to that mock user. Dev databases created before the
+makes Vite send that header like an auth proxy would; the identity must be a
+mock user's id or email (e.g. `user2@example.test`), since the server scopes
+all data to that user. Dev databases created before the
 `model` table was mocked need `make reseed` for model names and images.
 
 ### Mock data

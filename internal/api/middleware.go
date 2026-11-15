@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -12,6 +13,41 @@ func (s *Server) user(r *http.Request) string {
 		return ""
 	}
 	return r.Header.Get(s.cfg.AuthHeader)
+}
+
+// scope is the per-request authorization (D33): the user id the data endpoints
+// are restricted to, or "" when the caller may see all users.
+type scope struct{ userID string }
+
+type scopeKey struct{}
+
+func scopeFrom(r *http.Request) scope {
+	sc, _ := r.Context().Value(scopeKey{}).(scope)
+	return sc
+}
+
+// resolveScope maps the authenticated identity to an Open WebUI user and
+// restricts the data endpoints to that user (D33). Without an identity it is a
+// no-op; an identity that maps to no user is a 403, never a fall-back to all
+// users.
+func (s *Server) resolveScope(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		identity := strings.TrimSpace(s.user(r))
+		if identity == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		u, err := s.store.UserByIdentity(r.Context(), identity)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if u == nil {
+			writeError(w, http.StatusForbidden, "no Open WebUI user matches the authenticated identity")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, scope{userID: u.ID})))
+	})
 }
 
 // No-op without AUTH_HEADER: relies on network isolation.

@@ -13,7 +13,7 @@ are `GET` and read-only. Unknown `GET /api/*` paths return
 | `from`    | time   | `now - 30d`    | Inclusive lower bound.                                                |
 | `to`      | time   | `now`          | Inclusive upper bound.                                                |
 | `tz`      | string | `DEFAULT_TIMEZONE` | IANA zone used for day/hour buckets (validated with `time.LoadLocation`). |
-| `user`    | string | *(all)*        | Open WebUI user id. Restricts `summary`, `usage` and `chat-distribution` to that user's messages and is echoed as `range.user`. Unknown ids yield empty results. Ignored by `models` and `users`. |
+| `user`    | string | *(all)*        | Open WebUI user id. Restricts `summary`, `usage`, `chat-distribution`, `models` and `users` to that user's messages and is echoed as `range.user`. Unknown ids yield empty results. When the request carries an identity (see [`/api/me`](#get-apime)), the caller's own user is enforced instead: any other `user` (including `all`) is a `403`. |
 
 Time values accept:
 
@@ -63,7 +63,8 @@ up to 2 MiB.
 ## `GET /api/models`
 
 Distinct `model_id`s present in the range, for filter menus. Accepts the common
-range parameters (timezone is validated but not otherwise used).
+range parameters (timezone is validated but not otherwise used), including the
+`user` scope: with an identity, only the caller's models are listed.
 
 ```json
 { "models": ["gpt-4o", "claude-sonnet-4", "llama3.1:8b"] }
@@ -73,7 +74,8 @@ range parameters (timezone is validated but not otherwise used).
 
 Users with usage in the range, for the user filter, ordered by label. Labels
 follow the `user` grouping (`name` → `email` → id). Messages without a
-`user_id` are not listed.
+`user_id` are not listed. With an identity, at most the caller themselves is
+listed (when they have usage in the range).
 
 ```json
 { "users": [{ "id": "6f1c…", "label": "Alice" }, { "id": "a83e…", "label": "bob@example.com" }] }
@@ -83,14 +85,18 @@ follow the `user` grouping (`name` → `email` → id). Messages without a
 
 The caller's identity (the `AUTH_HEADER` value) and the Open WebUI user it
 maps to: matched against `"user".id`, else `"user".email`
-(case-insensitive). The dashboard uses it as the default user filter.
+(case-insensitive). `scope` says whether the data endpoints restrict the
+caller to that user.
 
 ```json
-{ "identity": "alice@example.com", "user": { "id": "6f1c…", "label": "Alice" } }
+{ "identity": "alice@example.com", "user": { "id": "6f1c…", "label": "Alice" }, "scope": "self" }
 ```
 
 `identity` is `null` without `AUTH_HEADER` (or when the header is absent and
-not required); `user` is `null` when nothing matches.
+not required); `user` is `null` when nothing matches. `scope` is `"self"` with
+an identity, `"all"` without one. Note that `"self"` with a `null` `user` means
+the identity maps to no Open WebUI user: the data endpoints will answer `403`
+until the proxy sends an identity that maps (an id or an email).
 
 ## `GET /api/summary`
 
@@ -253,6 +259,7 @@ Error bodies are always `{"error": "<message>"}`.
 | ------ | ------------------------------------------------------------ |
 | `400`  | Unparseable time, `to < from`, invalid `tz`, invalid `interval`. |
 | `401`  | Auth header configured and required but missing. Exempt: `/api/health` and the files directly under `{BASE_PATH}/owui/` (see [configuration.md](configuration.md)). |
+| `403`  | The identity maps to no Open WebUI user, or a `user` parameter other than the caller's own while scoped (D33). |
 | `500`  | Database error, or query cancelled by `QUERY_TIMEOUT`.       |
 | `503`  | `/api/health` when the database ping fails.                  |
 

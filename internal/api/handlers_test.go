@@ -1,10 +1,15 @@
 package api
 
 import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
 
+	"owui-cost-tracker/internal/config"
 	"owui-cost-tracker/internal/store"
 )
 
@@ -128,5 +133,40 @@ func TestRangeResponseEchoesUserFilter(t *testing.T) {
 	}
 	if f := rng.filter(); f.UserID != "u-1" || f.From != 0 || f.To != 60 {
 		t.Errorf("filter = %+v", f)
+	}
+}
+
+func scopedRequest(t *testing.T, userID string) *http.Request {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, "/api/usage", nil)
+	return r.WithContext(context.WithValue(r.Context(), scopeKey{}, scope{userID: userID}))
+}
+
+func TestParseRangeScopedEnforcesCaller(t *testing.T) {
+	s := &Server{cfg: config.Config{DefaultTimezone: "UTC"}}
+
+	rng, err := s.parseRange(scopedRequest(t, "u-1"))
+	if err != nil {
+		t.Fatalf("no user param: %v", err)
+	}
+	if rng.User != "u-1" {
+		t.Errorf("user = %q, want the caller's u-1 enforced", rng.User)
+	}
+
+	rng, err = s.parseRange(httptest.NewRequest(http.MethodGet, "/api/usage?user=u-2", nil))
+	if err != nil || rng.User != "u-2" {
+		t.Fatalf("unscoped request with user param: %v, %+v", err, rng)
+	}
+
+	r := httptest.NewRequest(http.MethodGet, "/api/usage?user=u-1", nil)
+	rng, err = s.parseRange(r.WithContext(context.WithValue(r.Context(), scopeKey{}, scope{userID: "u-1"})))
+	if err != nil || rng.User != "u-1" {
+		t.Fatalf("own id: %v, %+v", err, rng)
+	}
+
+	r = httptest.NewRequest(http.MethodGet, "/api/usage?user=all", nil)
+	_, err = s.parseRange(r.WithContext(context.WithValue(r.Context(), scopeKey{}, scope{userID: "u-1"})))
+	if !errors.As(err, new(errForbidden)) {
+		t.Errorf("user=all while scoped: err = %v, want errForbidden", err)
 	}
 }

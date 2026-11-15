@@ -199,6 +199,9 @@ surface.
 - The tracker trusts its network path; exposing it directly lets clients spoof
   the header. Must be bound internally or strictly proxied.
 - No per-user authorization: every authenticated caller sees all data.
+  **Superseded by [D33](#d33-identity-scopes-data-to-the-callers-own-user):
+  an identity now restricts the caller to their own user.** The delegation of
+  *authentication* to the proxy is unchanged.
 - If Open WebUI JWT verification is ever wanted, it can be added as a second
   middleware mode without changing the API.
 
@@ -742,9 +745,13 @@ the recipient's own view, which matches the intent of the default.
 **Consequences.**
 
 - Not an authorization boundary: anyone can still select any user or all
-  users (D8 unchanged).
+  users (D8 unchanged). **Superseded by [D33](#d33-identity-scopes-data-to-the-callers-own-user):
+  the filter is now enforced server-side; the parts of this decision about the
+  `user` URL parameter and the picker apply only to unscoped (admin) callers.**
 - Identity headers that are neither an id nor an email (usernames) never map;
-  configure an email header to get the default.
+  configure an email header to get the default. **Superseded by D33: an
+  unmapped identity is now a `403` on the data endpoints, not a fall-back to
+  all users.**
 - The user filter is a native select; very large user lists may need a
   searchable picker (open question 15).
 
@@ -876,6 +883,60 @@ no extra secrets.
 
 ---
 
+## D33. Identity scopes data to the caller's own user
+
+Supersedes the "no per-user authorization" consequence of
+[D8](#d8-auth-delegated-to-an-upstream-proxy-via-a-configurable-header) and the
+"not an authorization boundary" framing of
+[D28](#d28-default-to-the-callers-own-usage).
+
+**Context.** The tracker is deployed to users who should see their own usage
+only. D28 defaulted the dashboard to the caller's own usage, but the
+restriction was purely cosmetic: any caller could select any user or all
+users, and an identity that mapped to no user silently fell back to everyone's
+data. The auth proxy header reliably carries the caller's Open WebUI user id
+or email.
+
+**Decision.** Resolve the identity to an Open WebUI user (id, else
+case-insensitive email — the existing `UserByIdentity` mapping) once per
+request, in a `resolveScope` middleware in front of the data endpoints
+(`summary`, `usage`, `chat-distribution`, `models`, `users`), and restrict
+every query to that user via the existing `Filter.UserID`:
+
+- The enforced user id replaces the `user` query parameter; a `user` that
+  differs from the caller's own is a `403` rather than a silent override, so
+  misrouted requests fail loudly.
+- An identity that maps to no user is a `403`, never a fall-back to all users
+  (which would leak everyone's usage to a typo or a removed account).
+- `/api/me` gains `scope: "self" | "all"` so the dashboard can adapt: it hides
+  the user filter and the users column/stat while scoped. Response
+  `range.user` echoes the enforced id, so stale-response checks ignore the
+  parameter when scoped.
+- Without an identity (`AUTH_HEADER` unset, or the header absent while not
+  required) nothing changes: open, unscoped mode for isolated networks.
+- `meta`, `me` and `model-image` stay unscoped: they carry no usage data.
+
+**Rationale.** The identity was already trusted for logging and defaulting
+(D8, D28); using it for enforcement adds no new trust and no credentials
+handling. The per-request mapping is one indexed lookup. Rejecting mismatched
+`user` values with `403` was chosen over silently overriding so that broken
+links and clients surface instead of showing the caller someone else's data
+under a wrong label.
+
+**Consequences.**
+
+- Per-user totals by name (deliberately kept in D18) are now visible only to
+  the caller themselves; the `user` view shows a single row while scoped.
+- `/api/users` and `/api/models` are scoped too, so filter menus no longer
+  leak which other users exist.
+- Deployment requires the proxy header to carry an id or an email present in
+  the `"user"` table; anything else leaves the dashboard answering `403`.
+- A future admin mode (e.g. a groups header from the proxy granting
+  `scope: "all"` to some users) extends `resolveScope` and the scope struct
+  without further API changes (open question 16).
+
+---
+
 ## Open questions
 
 Tracked as potential future work; none are required for the MVP.
@@ -915,4 +976,12 @@ Tracked as potential future work; none are required for the MVP.
     the documented proxy would cover it.
 15. **User picker at scale.** The user filter is a native select of every user
     with usage in the range; deployments with hundreds of users may want a
-    searchable combobox.
+    searchable combobox. Largely moot for scoped callers since D33 (no
+    picker); still relevant for a future admin mode.
+16. **Admin scope via the proxy.** Some users (admins) should see all users'
+    usage again. A second header (e.g. a groups/roles header injected by the
+    auth proxy) could grant `scope: "all"` per request; the tracker would
+    never decide itself who is an admin. Extends D33's `resolveScope`; needs a
+    decision on the header name, matching semantics (exact group id? list
+    membership?), and what the dashboard shows admins (the user filter,
+    `/api/users`, and the users column).

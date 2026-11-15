@@ -279,7 +279,7 @@ ORDER BY 1 ASC`, timeExpr, keyExpr, totalExpr)
 	return out, rows.Err()
 }
 
-func (s *Store) Models(ctx context.Context, from, to int64) ([]string, error) {
+func (s *Store) Models(ctx context.Context, f Filter) ([]string, error) {
 	const q = `
 SELECT DISTINCT model_id
 FROM chat_message
@@ -287,8 +287,9 @@ WHERE role = 'assistant'
 	AND model_id IS NOT NULL
 	AND created_at >= $1
 	AND created_at <= $2
+	AND ($3::text = '' OR user_id = $3)
 ORDER BY model_id`
-	rows, err := s.pool.Query(ctx, q, from, to)
+	rows, err := s.pool.Query(ctx, q, f.args()...)
 	if err != nil {
 		return nil, err
 	}
@@ -315,7 +316,7 @@ func userLabel(idExpr string) string {
 	return `COALESCE(NULLIF(usr.name, ''), usr.email, ` + idExpr + `)`
 }
 
-func (s *Store) Users(ctx context.Context, from, to int64) ([]UserRef, error) {
+func (s *Store) Users(ctx context.Context, f Filter) ([]UserRef, error) {
 	q := `
 SELECT DISTINCT cm.user_id, ` + userLabel("cm.user_id") + ` AS label
 FROM chat_message cm
@@ -325,8 +326,9 @@ WHERE cm.role = 'assistant'
 	AND cm.user_id IS NOT NULL
 	AND cm.created_at >= $1
 	AND cm.created_at <= $2
+	AND ($3::text = '' OR cm.user_id = $3)
 ORDER BY 2, 1`
-	rows, err := s.pool.Query(ctx, q, from, to)
+	rows, err := s.pool.Query(ctx, q, f.args()...)
 	if err != nil {
 		return nil, err
 	}

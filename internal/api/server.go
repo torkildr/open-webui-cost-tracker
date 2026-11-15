@@ -26,14 +26,16 @@ func NewServer(cfg config.Config, st *store.Store, web fs.FS) *Server {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
+	// Data endpoints are scoped to the authenticated user (D33); meta, me and
+	// model-image are not usage data.
+	mux.Handle("GET /api/summary", s.resolveScope(s.handleSummary))
+	mux.Handle("GET /api/usage", s.resolveScope(s.handleUsage))
+	mux.Handle("GET /api/models", s.resolveScope(s.handleModels))
+	mux.Handle("GET /api/users", s.resolveScope(s.handleUsers))
+	mux.Handle("GET /api/chat-distribution", s.resolveScope(s.handleChatDistribution))
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
-	mux.HandleFunc("GET /api/summary", s.handleSummary)
-	mux.HandleFunc("GET /api/usage", s.handleUsage)
-	mux.HandleFunc("GET /api/models", s.handleModels)
-	mux.HandleFunc("GET /api/users", s.handleUsers)
 	mux.HandleFunc("GET /api/me", s.handleMe)
 	mux.HandleFunc("GET /api/model-image", s.handleModelImage)
-	mux.HandleFunc("GET /api/chat-distribution", s.handleChatDistribution)
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})

@@ -351,8 +351,25 @@ func TestMeWithoutIdentityDoesNotReachStore(t *testing.T) {
 		{AuthHeader: "X-Email", AuthHeaderRequired: false},
 	} {
 		rec := get(t, newTestServer(cfg), "/api/me")
-		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"identity":null,"user":null}` {
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"identity":null,"scope":"all","user":null}` {
 			t.Errorf("%+v: %d %s", cfg, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// A missing identity must pass the scope middleware untouched (no store use),
+// so invalid requests still fail with 400 before any query runs.
+func TestScopeMiddlewarePassesWithoutIdentity(t *testing.T) {
+	h := newTestServer(config.Config{AuthHeader: "X-User", AuthHeaderRequired: false, DefaultTimezone: "UTC"})
+	for _, p := range []string{
+		"/api/usage?from=nonsense",
+		"/api/summary?tz=Mars/Olympus",
+		"/api/models?to=nonsense",
+		"/api/users?to=nonsense",
+		"/api/chat-distribution?metric=requests",
+	} {
+		if rec := get(t, h, p); rec.Code != http.StatusBadRequest {
+			t.Errorf("GET %s: %d, want 400 (%s)", p, rec.Code, rec.Body.String())
 		}
 	}
 }

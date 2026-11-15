@@ -16,7 +16,7 @@ The binary is otherwise stateless.
 | `DATABASE_TYPE`        | —        | Accepted for Open WebUI compatibility; must be `postgres`/`postgresql`.     |
 | `LISTEN_ADDR`          | `:8080`  | HTTP bind address.                                                          |
 | `BASE_PATH`            | *(empty)*| URL prefix to serve under, e.g. `/cost`. See below.                         |
-| `AUTH_HEADER`          | *(empty)*| Header injected by the upstream auth proxy. Empty disables the check.       |
+| `AUTH_HEADER`          | *(empty)*| Header injected by the upstream auth proxy. Empty disables auth and scoping. |
 | `AUTH_HEADER_REQUIRED` | `true`\* | Return `401` when the configured header is missing/empty.                   |
 | `DEFAULT_TIMEZONE`     | `UTC`    | Fallback `tz` for day/hour buckets; validated with `time.LoadLocation`.     |
 | `MAX_SERIES`           | `8`      | Distinct time-series keys kept; rest folded into `other`. Minimum 1.        |
@@ -118,7 +118,8 @@ Pointing the tracker at a read replica works too.
 
 Authentication is **delegated to an upstream auth proxy** (e.g. oauth2-proxy,
 Authelia, Cloudflare Access, an ingress with SSO). The tracker does not
-validate JWTs, sessions, or passwords.
+validate JWTs, sessions, or passwords. Authorization is per-user: the identity
+scopes every data endpoint to the caller's own Open WebUI user (D33).
 
 Given `AUTH_HEADER=X-Auth-Request-Email`:
 
@@ -130,29 +131,46 @@ Given `AUTH_HEADER=X-Auth-Request-Email`:
 2. The tracker requires the header to be present (`401` otherwise, when
    `AUTH_HEADER_REQUIRED=true`).
 3. The identity is included in the access log line for every request.
-4. `GET /api/me` maps the identity to an Open WebUI user (by id, else by
-   email, case-insensitive) and the dashboard defaults its user filter to
-   that user. Headers carrying something else (e.g. a username) simply map
-   to no user, and the dashboard defaults to all users.
+4. On the data endpoints (`summary`, `usage`, `chat-distribution`, `models`,
+   `users`), the identity is mapped to an Open WebUI user (by id, else by
+   email, case-insensitive) and all queries are restricted to that user's
+   messages — regardless of the `user` query parameter, which may only repeat
+   the caller's own id (`403` otherwise).
+5. `GET /api/me` reports the identity, the mapped user, and the resulting
+   `scope` (`"self"` with an identity, `"all"` without), so clients know
+   whether the server enforces the restriction. The dashboard hides the user
+   filter when scoped.
 
 What this means:
 
 - The tracker **trusts the network path**. It must not be exposed directly to
   the internet or to clients that can spoof the header; bind it to an internal
   interface or put it strictly behind the proxy.
-- If `AUTH_HEADER` is empty, all endpoints are open. That is only appropriate
-  on an isolated network.
-- There is no authorization/role model: any authenticated user can see all
-  usage data. Defaulting to the caller's own usage is a convenience, not a
-  restriction.
+- If `AUTH_HEADER` is empty, all endpoints are open and unscoped. That is only
+  appropriate on an isolated network. (The same holds when the header is
+  configured but absent and `AUTH_HEADER_REQUIRED=false`.)
+- An identity that maps to no Open WebUI user is rejected on the data
+  endpoints with `403` — it never falls back to all users, which would leak
+  everyone's usage to a typo or a removed account. Configure the proxy to send
+  an id or an email that exists in the `"user"` table; a bare username does not
+  map.
+- The `user` view and `/api/users` still work while scoped, but only ever
+  show the caller themselves.
+
+There is no role model yet: no authenticated caller can see other users'
+data. An admin group header (scoped callers gaining read access to all users)
+is a possible future extension; see open question 16 in
+[decisions.md](decisions.md#open-questions).
 
 Common header names: `X-Forwarded-User`, `X-Forwarded-Email`,
-`X-Auth-Request-Email`. Prefer an email header so the identity maps to an
-Open WebUI user.
+`X-Auth-Request-Email`. The value must be the Open WebUI user id or the user's
+email (case-insensitive).
 
 In the dev stack, `DEV_AUTH_IDENTITY` (with `AUTH_HEADER`) makes Vite's
-`/api` proxy add the header, standing in for the auth proxy. It exists only in
-`web/vite.config.ts`; the server has no equivalent.
+`/api` proxy add the header, standing in for the auth proxy. Use one of the
+mock users' ids or emails (e.g. `user2@example.test`), or the data endpoints
+will answer `403`. It exists only in `web/vite.config.ts`; the server has no
+equivalent.
 
 ## Deployment notes
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sort"
 	"strconv"
@@ -50,6 +51,11 @@ type errInvalid string
 
 func (e errInvalid) Error() string { return string(e) }
 
+// errForbidden maps to 403: the caller may not view the requested scope.
+type errForbidden string
+
+func (e errForbidden) Error() string { return string(e) }
+
 func (s *Server) parseRange(r *http.Request) (rangeInfo, error) {
 	q := r.URL.Query()
 	now := time.Now().UTC()
@@ -74,7 +80,27 @@ func (s *Server) parseRange(r *http.Request) (rangeInfo, error) {
 		return rangeInfo{}, errInvalid("invalid tz: " + tz)
 	}
 
-	return rangeInfo{From: from, To: to, Timezone: tz, User: strings.TrimSpace(q.Get("user"))}, nil
+	// A scoped caller always sees only their own user (D33).
+	user := strings.TrimSpace(q.Get("user"))
+	if sc := scopeFrom(r); sc.userID != "" {
+		if user != "" && user != sc.userID {
+			return rangeInfo{}, errForbidden("viewing other users' usage is not permitted")
+		}
+		user = sc.userID
+	}
+
+	return rangeInfo{From: from, To: to, Timezone: tz, User: user}, nil
+}
+
+// writeRangeError maps parseRange errors to their status: 403 for forbidden
+// scopes, 400 for the rest.
+func writeRangeError(w http.ResponseWriter, err error) {
+	var forbidden errForbidden
+	if errors.As(err, &forbidden) {
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
+	writeError(w, http.StatusBadRequest, err.Error())
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -101,10 +127,10 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	rng, err := s.parseRange(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRangeError(w, err)
 		return
 	}
-	models, err := s.store.Models(r.Context(), rng.From.Unix(), rng.To.Unix())
+	models, err := s.store.Models(r.Context(), rng.filter())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -115,10 +141,10 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	rng, err := s.parseRange(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRangeError(w, err)
 		return
 	}
-	users, err := s.store.Users(r.Context(), rng.From.Unix(), rng.To.Unix())
+	users, err := s.store.Users(r.Context(), rng.filter())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -126,11 +152,13 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"users": users})
 }
 
-// identity and user are null when absent or unmatched.
+// identity and user are null when absent or unmatched. `scope` tells clients
+// whether the server restricts data to the caller's own user ("self") or not
+// ("all"; no identity, D33).
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	identity := strings.TrimSpace(s.user(r))
 	if identity == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"identity": nil, "user": nil})
+		writeJSON(w, http.StatusOK, map[string]any{"identity": nil, "user": nil, "scope": "all"})
 		return
 	}
 	u, err := s.store.UserByIdentity(r.Context(), identity)
@@ -138,13 +166,13 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"identity": identity, "user": u})
+	writeJSON(w, http.StatusOK, map[string]any{"identity": identity, "user": u, "scope": "self"})
 }
 
 func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 	rng, err := s.parseRange(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRangeError(w, err)
 		return
 	}
 	totals, err := s.store.Summary(r.Context(), rng.filter())
@@ -161,7 +189,7 @@ func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 	rng, err := s.parseRange(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRangeError(w, err)
 		return
 	}
 
@@ -220,7 +248,7 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleChatDistribution(w http.ResponseWriter, r *http.Request) {
 	rng, err := s.parseRange(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeRangeError(w, err)
 		return
 	}
 	metric := store.ChatMetricCost

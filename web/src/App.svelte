@@ -10,6 +10,7 @@
 		type ChatDistributionResponse,
 		type GroupBy,
 		type GroupRow,
+		type MeResponse,
 		type UsageResponse,
 		type UserRef
 	} from './lib/api';
@@ -119,14 +120,21 @@
 	});
 
 	// undefined until /api/me answers; requests wait for it.
-	let me = $state<UserRef | null | undefined>(undefined);
+	let meRes = $state<MeResponse | null | undefined>(undefined);
 	fetchMe()
-		.then((res) => (me = res.user))
-		.catch(() => (me = null));
+		.then((res) => {
+			meRes = res;
+			// Scoped callers have no user filter; drop a stale one from the URL.
+			if (res.scope === 'self' && userParam) userParam = undefined;
+		})
+		.catch(() => (meRes = { identity: null, user: null, scope: 'all' }));
+	const me = $derived(meRes?.user ?? null);
+	// Scope 'self': the server enforces the caller's own user on every request.
+	const scoped = $derived(meRes?.scope === 'self');
 	const defaultUser = $derived(me?.id ?? allUsers);
 	const userFilter = $derived(userParam ?? defaultUser);
 	const filtersUser = $derived(view !== 'user');
-	const requestUser = $derived(filtersUser && userFilter !== allUsers ? userFilter : undefined);
+	const requestUser = $derived(!scoped && filtersUser && userFilter !== allUsers ? userFilter : undefined);
 	function setUser(id: string) {
 		userParam = id === defaultUser ? undefined : id;
 	}
@@ -164,7 +172,7 @@
 	let requestId = 0;
 	$effect(() => {
 		void refreshTick;
-		if (me === undefined) return;
+		if (meRes === undefined) return;
 		const resolved = resolveRange(timeRange);
 		if (!resolved.ok) {
 			error = 'Invalid time range';
@@ -199,6 +207,8 @@
 	let usersRequestId = 0;
 	$effect(() => {
 		void refreshTick;
+		// Scoped callers have no user menu to fill.
+		if (meRes === undefined || scoped) return;
 		const resolved = resolveRange(timeRange);
 		if (!resolved.ok) return;
 		const id = ++usersRequestId;
@@ -227,12 +237,17 @@
 		}
 	}
 
-	// Never render a response from the previous view.
+	// Never render a response from the previous view. While scoped the server
+	// enforces the user, so any echoed user id is the caller's own.
 	const usage = $derived(
-		view !== 'chat' && data?.range.groupBy === view && data.range.user === requestUser ? data : null
+		view !== 'chat' && data?.range.groupBy === view && (scoped || data.range.user === requestUser)
+			? data
+			: null
 	);
 	const chats = $derived(
-		view === 'chat' && dist?.range.metric === metric && dist.range.user === requestUser ? dist : null
+		view === 'chat' && dist?.range.metric === metric && (scoped || dist.range.user === requestUser)
+			? dist
+			: null
 	);
 
 	const rows = $derived.by(() => {
@@ -247,7 +262,7 @@
 	});
 
 	const group = $derived(groupOptions.find((g) => g.id === view)!);
-	const showUsers = $derived(view !== 'user' && !requestUser);
+	const showUsers = $derived(view !== 'user' && !requestUser && !scoped);
 	const hourly = $derived(usage?.range.interval === 'hour');
 
 	const dayFormat = new Intl.DateTimeFormat(undefined, { month: 'numeric', day: 'numeric' });
@@ -427,6 +442,7 @@
 		listNames(chartData.series.filter((s) => active.has(s.key)).map((s) => s.name))
 	);
 	const scopeLabel = $derived.by(() => {
+		if (scoped) return 'You';
 		if (!requestUser) return 'All users';
 		if (requestUser === me?.id) return 'You';
 		return users.find((u) => u.id === requestUser)?.label ?? requestUser;
@@ -517,7 +533,7 @@
 	{#if totals && shown}
 		<div class="px-0.5 pb-4">
 			<div class="flex flex-wrap items-center gap-x-1.5 text-xs text-gray-500 dark:text-gray-400">
-				{#if filtersUser}
+				{#if filtersUser && !scoped}
 					<!-- Transparent native select over the label (platform picker on phones). -->
 					<label
 						class="relative -m-1 p-1 flex items-center gap-0.5 min-w-0 rounded-sm text-gray-700 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white focus-within:ring-1 focus-within:ring-gray-300 dark:focus-within:ring-gray-700 transition"
@@ -568,7 +584,7 @@
 					'tokens',
 					`${formatInt(shown.input_tokens)} input · ${formatInt(shown.output_tokens)} output`
 				)}
-				{#if shown.users !== null && !requestUser && !(selection && view === 'user')}
+				{#if shown.users !== null && !requestUser && !scoped && !(selection && view === 'user')}
 					{@render stat(formatInt(shown.users), 'users')}
 				{/if}
 				{#if shown.chats !== null}{@render stat(formatInt(shown.chats), 'chats')}{/if}

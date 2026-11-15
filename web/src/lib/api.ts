@@ -147,6 +147,8 @@ export interface MeResponse {
 	identity: string | null;
 	/** The Open WebUI user matching the identity by id or email. */
 	user: UserRef | null;
+	/** 'self': the server restricts all data to this user; 'all': unrestricted. */
+	scope: 'self' | 'all';
 }
 
 export function fetchMe(): Promise<MeResponse> {

@@ -39,12 +39,17 @@ Execution order per request, outermost first:
 3. **withTimeout** — wraps the request context with `QUERY_TIMEOUT`
    (default `30s`), bounding DB work.
 4. **authHeader** — if `AUTH_HEADER` is configured, requires it (except for
-   `/api/health`). This is the *only* auth check. `logRequests` reads the same header directly for the
+   `/api/health`). `logRequests` reads the same header directly for the
    `user` field.
 5. **base** — only when `BASE_PATH` is set: an outer `ServeMux` that strips
    the prefix (`http.StripPrefix`), redirects the bare prefix to its trailing
    slash form, and `404`s everything else. Logging sees the full path.
-6. **mux** — Go 1.22 `http.ServeMux` with method-aware patterns.
+6. **mux** — Go 1.22 `http.ServeMux` with method-aware patterns. The data
+   endpoints are wrapped in `resolveScope`, which maps the identity to an
+   Open WebUI user (one query; `403` when it maps to none) and puts the
+   enforced user id in the request context; `parseRange` applies it to the
+   `user` filter and rejects any other `user` with `403` (D33). `meta`, `me`
+   and `model-image` are not scoped.
 
 ## Request flow (data)
 
