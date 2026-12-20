@@ -296,6 +296,17 @@ func TestUserByIdentity(t *testing.T) {
 	}
 }
 
+func TestCanViewAllUsers(t *testing.T) {
+	s := requireDB(t)
+	ctx := context.Background()
+	for userID, want := range map[string]bool{"u-a": false, "u-b": true} {
+		got, err := s.CanViewAllUsers(ctx, userID)
+		if err != nil || got != want {
+			t.Errorf("CanViewAllUsers(%q) = %v, %v; want %v", userID, got, err, want)
+		}
+	}
+}
+
 func TestUserFilter(t *testing.T) {
 	s := requireDB(t)
 	ctx := context.Background()

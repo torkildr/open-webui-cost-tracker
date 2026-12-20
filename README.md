@@ -129,6 +129,10 @@ for how it works and a Caddy example.
 ## Development
 
 Everything runs in containers; only Docker or Podman (with compose) is needed.
+When using system Docker and the current user cannot write to
+`/var/run/docker.sock`, Make uses `sudo` if available. Override with `SUDO=` to
+disable that, or `SUDO=sudo` to force it (for a custom Docker socket, for
+example).
 The dev stack is a mock Open WebUI Postgres seeded with ~90 days of pretend
 usage, the Go API with live reload ([air](https://github.com/air-verse/air)),
 and the Vite dev server with HMR.
@@ -185,6 +189,7 @@ user-role messages without usage.
 make check   # go vet + svelte-check
 make test    # Go unit + SQL tests (against the mock Postgres) + Vitest
 make image   # production image (runs checks, Go unit tests and Vitest)
+make release # local GHCR-style tags derived from the Git remote; does not push
 make upgrade # bump Go modules and npm packages to latest (majors too); review the diff
 ```
 
@@ -197,6 +202,10 @@ docker compose up --build   # against a real Open WebUI database
 
 Pushes to `main` publish a multi-arch (`amd64`/`arm64`) image to
 `ghcr.io/<owner>/<repo>` via GitHub Actions.
+`make release` builds the current checkout locally and tags it as
+`ghcr.io/<owner>/<repo>:latest` and `:sha-<short>` using the `origin` remote;
+it does not push. Set `REMOTE=` to use a different Git remote, or override
+`GHCR_REPO`/`RELEASE_IMAGE` as needed.
 
 Or build/run directly:
 

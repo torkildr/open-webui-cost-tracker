@@ -1,7 +1,13 @@
 ENGINE  ?= $(shell command -v docker >/dev/null 2>&1 && echo docker || echo podman)
-DEV     := $(ENGINE) compose -f compose.dev.yaml
+SUDO    ?= $(shell [ "$(ENGINE)" = docker ] && [ -S /var/run/docker.sock ] && [ ! -w /var/run/docker.sock ] && command -v sudo)
+CONTAINER = $(SUDO) $(ENGINE)
+DEV     := $(CONTAINER) compose -f compose.dev.yaml
 PSQL    := $(DEV) exec db psql -U openwebui -d openwebui
 IMAGE   ?= owui-cost-tracker:latest
+REMOTE  ?= origin
+GHCR_REPO ?= $(shell git remote get-url $(REMOTE) 2>/dev/null | sed -E -e 's#^git@[^:]+:##' -e 's#^ssh://[^/]+/##' -e 's#^https?://[^/]+/##' -e 's#\.git$$##' | tr '[:upper:]' '[:lower:]')
+RELEASE_IMAGE ?= $(if $(GHCR_REPO),ghcr.io/$(GHCR_REPO),)
+RELEASE_SHA ?= sha-$(shell git rev-parse --short=7 HEAD 2>/dev/null)
 
 DAYS    ?= 90
 USERS   ?= 12
@@ -58,6 +64,10 @@ upgrade: ## Bump Go modules and npm packages to their latest versions
 
 # Podman's default OCI image format drops HEALTHCHECK; use the Docker format.
 image: ## Build the production image
-	$(ENGINE) build $(if $(filter podman,$(ENGINE)),--format docker) -t $(IMAGE) .
+	$(CONTAINER) build $(if $(filter podman,$(ENGINE)),--format docker) -t $(IMAGE) .
 
-.PHONY: help dev up down logs psql seed reset mock-sql reseed nuke check test upgrade image
+release: ## Build locally with GHCR tags derived from the Git remote (does not push)
+	@test -n "$(RELEASE_IMAGE)" || { echo "could not derive owner/repo from Git remote '$(REMOTE)'" >&2; exit 1; }
+	$(CONTAINER) build $(if $(filter podman,$(ENGINE)),--format docker) -t $(RELEASE_IMAGE):latest -t $(RELEASE_IMAGE):$(RELEASE_SHA) .
+
+.PHONY: help dev up down logs psql seed reset mock-sql reseed nuke check test upgrade image release

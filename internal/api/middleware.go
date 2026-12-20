@@ -15,8 +15,8 @@ func (s *Server) user(r *http.Request) string {
 	return r.Header.Get(s.cfg.AuthHeader)
 }
 
-// scope is the per-request authorization (D33): the user id the data endpoints
-// are restricted to, or "" when the caller may see all users.
+// scope is the per-request authorization: userID restricts the caller to self;
+// an empty userID means the caller may choose any user.
 type scope struct{ userID string }
 
 type scopeKey struct{}
@@ -27,9 +27,7 @@ func scopeFrom(r *http.Request) scope {
 }
 
 // resolveScope maps the authenticated identity to an Open WebUI user and
-// restricts the data endpoints to that user (D33). Without an identity it is a
-// no-op; an identity that maps to no user is a 403, never a fall-back to all
-// users.
+// grants all-user scope only to members of the Open WebUI "cost" group.
 func (s *Server) resolveScope(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity := strings.TrimSpace(s.user(r))
@@ -46,7 +44,16 @@ func (s *Server) resolveScope(next http.HandlerFunc) http.Handler {
 			writeError(w, http.StatusForbidden, "no Open WebUI user matches the authenticated identity")
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, scope{userID: u.ID})))
+		canViewAll, err := s.store.CanViewAllUsers(r.Context(), u.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		userID := u.ID
+		if canViewAll {
+			userID = ""
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, scope{userID: userID})))
 	})
 }
 

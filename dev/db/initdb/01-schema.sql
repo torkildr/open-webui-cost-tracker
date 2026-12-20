@@ -10,6 +10,18 @@ CREATE TABLE IF NOT EXISTS "user" (
 	updated_at bigint NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS "group" (
+	id text PRIMARY KEY,
+	name text
+);
+
+CREATE TABLE IF NOT EXISTS group_member (
+	id text PRIMARY KEY,
+	group_id text NOT NULL REFERENCES "group"(id) ON DELETE CASCADE,
+	user_id text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,
+	UNIQUE (group_id, user_id)
+);
+
 -- Deleted models leave chat_message.model_id dangling. meta is JSON as text.
 CREATE TABLE IF NOT EXISTS model (
 	id            text PRIMARY KEY,

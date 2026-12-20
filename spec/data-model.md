@@ -1,8 +1,19 @@
 # Data Model
 
 The tracker reads **`chat_message`**, owned by Open WebUI, as the source of
-truth for usage, plus `"user"` and `model` for display names. No
+truth for usage, plus `"user"` and `model` for display names. It also reads
+`"group"` and `group_member` to authorize all-user cost access. No
 tracker-specific tables or schemas are created.
+
+## Group-based all-user access
+
+The authenticated identity is first resolved to an Open WebUI `"user"` row.
+That user is allowed to view all users' usage when a row in `group_member`
+connects them to any `"group"` row whose `name` is exactly `cost`. The check
+uses direct membership; parent/child group membership is not inherited. If
+there is no matching membership, requests remain restricted to the mapped
+user. Group data is only used for authorization and is never returned by the
+API.
 
 ## `chat_message` (Open WebUI)
 
@@ -76,8 +87,8 @@ CASE WHEN json_typeof(usage->'input_tokens') = 'number'
 The CTE takes `$1`/`$2` (range, epoch seconds) and `$3` (user id, `''` for
 all users) from `store.Filter`, so the user filter applies to every
 aggregation; query-specific parameters start at `$4`. The `Models` and `Users`
-queries apply the same `$3` filter outside the CTE, so an authenticated caller
-(D33) only ever sees their own rows.
+queries apply the same `$3` filter outside the CTE. Authorization decides
+whether `$3` is the caller's id or whether a wider filter is allowed (D33/D34).
 
 Design notes:
 

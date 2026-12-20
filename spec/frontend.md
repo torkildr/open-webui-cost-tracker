@@ -121,7 +121,7 @@ Svelte 5 runes throughout.
 | `refreshTick`              | Bumped by the refresh button to re-resolve and reload.         |
 | `view`                     | `model \| user \| day` (sent as `groupBy`) or `chat` (distribution). |
 | `metric`                   | `cost \| tokens`; client-side except in the `chat` view.      |
-| `userParam`                | `Route.user`: a user id, `all`, or undefined for the default (the caller, else all users). Cleared when the caller is scoped (D33). |
+| `userParam`                | `Route.user`: a user id, `all`, or undefined for the default (the caller, else all users). Cleared when the caller is self-scoped (D33/D34). |
 | `meRes`                    | The whole `/api/me` response; `undefined` while loading. `me` (the user) and `scoped` (`scope === 'self'`) derive from it. |
 | `users`                    | Users with usage in the range (`/api/users`), for the filter menu. Not fetched while scoped. |
 | `sortKey`, `sortDir`       | Table sort; client-side. Defaults: cost desc (date desc for `day`). |
@@ -152,7 +152,7 @@ Behavior:
 The large cost always matches what the chart shows:
 
 - A scope line above it says whose usage it is: `All users`, `You` (the
-  caller, or any scoped caller, D33), or the filtered user's name. Outside
+  caller while self-scoped, D33/D34), or the filtered user's name. Outside
   the `user` view it is the [user filter](#user-filter) with a chevron —
   unless the caller is scoped, in which case it is plain text there too.
   With a table selection it continues
@@ -188,12 +188,12 @@ no usage in the range.
   (always 1).
 - Kept in the URL (`user`), so it survives view switches and reloads.
 
-**Scoped callers** (`scope === "self"`, D33) have no filter at all: the server
-enforces their own user on every request, so the select and the users
-column/stat are hidden, the scope label is plain `You`, `/api/users` is not
-fetched, and a `user` parameter left in the URL (e.g. a bookmark from an
+**Self-scoped callers** (`scope === "self"`, D33/D34) have no filter at all:
+the server enforces their own user on every request, so the select and the
+users column/stat are hidden, the scope label is plain `You`, `/api/users` is
+not fetched, and a `user` parameter left in the URL (e.g. a bookmark from an
 unscoped deployment) is dropped. Stale-response checks ignore `range.user`
-while scoped: the echoed id is always the caller's own.
+while self-scoped: the echoed id is always the caller's own.
 
 ## Time picker
 

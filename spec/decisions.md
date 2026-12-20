@@ -925,15 +925,49 @@ under a wrong label.
 
 **Consequences.**
 
-- Per-user totals by name (deliberately kept in D18) are now visible only to
-  the caller themselves; the `user` view shows a single row while scoped.
+- Per-user totals by name (deliberately kept in D18) are visible only to the
+  caller themselves while self-scoped; D34 allows `cost` group members to view
+  all users.
 - `/api/users` and `/api/models` are scoped too, so filter menus no longer
   leak which other users exist.
 - Deployment requires the proxy header to carry an id or an email present in
   the `"user"` table; anything else leaves the dashboard answering `403`.
-- A future admin mode (e.g. a groups header from the proxy granting
-  `scope: "all"` to some users) extends `resolveScope` and the scope struct
-  without further API changes (open question 16).
+- Authenticated callers are self-scoped; group-based all-user access is added
+  by D34.
+
+---
+
+## D34. Open WebUI `cost` group grants all-user visibility
+
+Supersedes D33's self-only authorization decision for members of the `cost`
+group, and resolves open question 16.
+
+**Context.** Some authenticated users need to review usage across the
+deployment, while the default must remain limited to the caller's own usage.
+Open WebUI already stores groups and direct group membership in `"group"` and
+`group_member`.
+
+**Decision.** After resolving the auth-proxy identity to an Open WebUI user,
+grant `scope: "all"` when that user is directly present in `group_member` for
+any group whose name is exactly `cost`. Otherwise keep `scope: "self"`. All
+data endpoints use this resolved scope; `/api/me` reports it so the existing
+dashboard can show the user filter to authorized callers. Unmapped identities
+remain forbidden, and no group/role is trusted from a request header.
+
+**Rationale.** Open WebUI remains the source of truth for both identity and
+membership. This keeps role assignment in its existing admin UI and avoids
+adding configuration or a second authorization system to the tracker.
+
+**Consequences.**
+
+- The database role must have `SELECT` on `"group"` and `group_member` in
+  addition to the usage and label tables.
+- Group names are matched exactly and membership is direct; nested groups do
+  not grant access. Any `cost` group membership grants all-user visibility.
+- Removing a membership takes effect on the next request. The tracker does not
+  cache authorization or group data.
+- Members may query all users or filter to any user; non-members continue to
+  receive `403` for a different `user` parameter.
 
 ---
 
@@ -976,12 +1010,8 @@ Tracked as potential future work; none are required for the MVP.
     the documented proxy would cover it.
 15. **User picker at scale.** The user filter is a native select of every user
     with usage in the range; deployments with hundreds of users may want a
-    searchable combobox. Largely moot for scoped callers since D33 (no
-    picker); still relevant for a future admin mode.
-16. **Admin scope via the proxy.** Some users (admins) should see all users'
-    usage again. A second header (e.g. a groups/roles header injected by the
-    auth proxy) could grant `scope: "all"` per request; the tracker would
-    never decide itself who is an admin. Extends D33's `resolveScope`; needs a
-    decision on the header name, matching semantics (exact group id? list
-    membership?), and what the dashboard shows admins (the user filter,
-    `/api/users`, and the users column).
+    searchable combobox. Largely moot for self-scoped callers since D33 (no
+    picker); still relevant for `cost` group members.
+16. ~~**Admin scope via the proxy.**~~ Resolved by D34: direct membership in
+    the Open WebUI group named exactly `cost` grants all-user scope, with the
+    existing dashboard user filter and `/api/users` available to members.

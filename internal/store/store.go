@@ -364,6 +364,20 @@ LIMIT 1`
 	return &u, nil
 }
 
+// CanViewAllUsers reports whether userID belongs to a group named exactly "cost".
+func (s *Store) CanViewAllUsers(ctx context.Context, userID string) (bool, error) {
+	const q = `
+SELECT EXISTS (
+	SELECT 1
+	FROM "group" g
+	JOIN group_member gm ON gm.group_id = g.id
+	WHERE g.name = 'cost' AND gm.user_id = $1
+)`
+	var allowed bool
+	err := s.pool.QueryRow(ctx, q, userID).Scan(&allowed)
+	return allowed, err
+}
+
 func qualifyTotal(expr string) string {
 	r := strings.NewReplacer(
 		"total_tokens", "u.total_tokens",

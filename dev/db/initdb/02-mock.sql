@@ -97,7 +97,7 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION mock.reset() RETURNS void LANGUAGE sql AS $$
-	TRUNCATE chat_message, chat, model, "user";
+	TRUNCATE chat_message, chat, model, group_member, "group", "user";
 $$;
 
 -- Deterministic, appends. Edge cases covered: see spec/data-model.md.

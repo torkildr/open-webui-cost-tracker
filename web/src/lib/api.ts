@@ -147,7 +147,7 @@ export interface MeResponse {
 	identity: string | null;
 	/** The Open WebUI user matching the identity by id or email. */
 	user: UserRef | null;
-	/** 'self': the server restricts all data to this user; 'all': unrestricted. */
+	/** 'self': restricted to this user; 'all': unrestricted or authorized for the cost group. */
 	scope: 'self' | 'all';
 }
 

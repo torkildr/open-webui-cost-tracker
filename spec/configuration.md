@@ -101,25 +101,28 @@ parameter (overriding the DSN and role defaults), so Postgres rejects any
 write with SQLSTATE `25006`. That guards against tracker bugs, not against a
 compromised process, which could `SET` it back. The privilege boundary is the
 role: the tracker needs only `SELECT` on `chat_message`, `"user"` (user
-labels) and `model` (model labels and images). A dedicated role is
+labels), `model` (model labels and images), `"group"`, and `group_member`
+(authorization). A dedicated role is
 recommended:
 
 ```sql
 CREATE ROLE cost_tracker LOGIN PASSWORD '...';
 GRANT CONNECT ON DATABASE openwebui TO cost_tracker;
 GRANT USAGE ON SCHEMA public TO cost_tracker;   -- or DATABASE_SCHEMA
-GRANT SELECT ON TABLE chat_message, "user", model TO cost_tracker;
+GRANT SELECT ON TABLE chat_message, "user", model, "group", group_member TO cost_tracker;
 ```
 
-Without `SELECT` on `model`, the model view fails with "permission denied".
-Pointing the tracker at a read replica works too.
+Without `SELECT` on `model`, the model view fails with "permission denied";
+without the group-table privileges, authenticated data requests fail during
+scope resolution. Pointing the tracker at a read replica works too.
 
 ## Authentication model
 
 Authentication is **delegated to an upstream auth proxy** (e.g. oauth2-proxy,
 Authelia, Cloudflare Access, an ingress with SSO). The tracker does not
-validate JWTs, sessions, or passwords. Authorization is per-user: the identity
-scopes every data endpoint to the caller's own Open WebUI user (D33).
+validate JWTs, sessions, or passwords. Authorization is per-user by default:
+the identity scopes every data endpoint to the caller's own Open WebUI user,
+except members of Open WebUI's `cost` group, who may view all users (D34).
 
 Given `AUTH_HEADER=X-Auth-Request-Email`:
 
@@ -133,13 +136,15 @@ Given `AUTH_HEADER=X-Auth-Request-Email`:
 3. The identity is included in the access log line for every request.
 4. On the data endpoints (`summary`, `usage`, `chat-distribution`, `models`,
    `users`), the identity is mapped to an Open WebUI user (by id, else by
-   email, case-insensitive) and all queries are restricted to that user's
-   messages — regardless of the `user` query parameter, which may only repeat
-   the caller's own id (`403` otherwise).
+   email, case-insensitive). A member of any group named exactly `cost` may
+   query all users or select one with the `user` parameter. Other callers are
+   restricted to their own messages, regardless of the `user` parameter (which
+   may only repeat their id; otherwise `403`). Group membership is checked
+   directly in `group_member`; membership in a child group is not inherited.
 5. `GET /api/me` reports the identity, the mapped user, and the resulting
-   `scope` (`"self"` with an identity, `"all"` without), so clients know
-   whether the server enforces the restriction. The dashboard hides the user
-   filter when scoped.
+   scope (`"self"` for ordinary authenticated users, `"all"` for `cost` group
+   members and callers without an identity), so clients know whether the server
+   enforces the restriction. The dashboard hides the user filter when scoped.
 
 What this means:
 
@@ -154,13 +159,12 @@ What this means:
   everyone's usage to a typo or a removed account. Configure the proxy to send
   an id or an email that exists in the `"user"` table; a bare username does not
   map.
-- The `user` view and `/api/users` still work while scoped, but only ever
-  show the caller themselves.
+- The `user` view and `/api/users` only show the caller themselves while
+  self-scoped; `cost` group members can see all users and use the user filter.
 
-There is no role model yet: no authenticated caller can see other users'
-data. An admin group header (scoped callers gaining read access to all users)
-is a possible future extension; see open question 16 in
-[decisions.md](decisions.md#open-questions).
+Unmapped identities are still rejected on data endpoints even if the request
+claims a group: access is derived from the mapped Open WebUI user and database
+membership, never from a client-supplied role or group header.
 
 Common header names: `X-Forwarded-User`, `X-Forwarded-Email`,
 `X-Auth-Request-Email`. The value must be the Open WebUI user id or the user's

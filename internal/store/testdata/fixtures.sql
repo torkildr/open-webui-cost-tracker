@@ -5,6 +5,9 @@
 SELECT mock.add_user('u-a', 'Alice', 'alice@example.test');
 SELECT mock.add_user('u-b', '', 'bob@example.test'); -- empty name: label falls back to email
 
+INSERT INTO "group" (id, name) VALUES ('g-cost', 'cost'), ('g-cost-other', 'costing');
+INSERT INTO group_member (id, group_id, user_id) VALUES ('gm-b', 'g-cost', 'u-b'), ('gm-a', 'g-cost-other', 'u-a');
+
 -- Model names: claude-sonnet-4 has no entry (deleted), llama3.1:8b an empty name.
 -- Images: gpt-4o has a 1x1 PNG, llama3.1:8b none.
 SELECT mock.add_model('gpt-4o', 'GPT-4o',

@@ -80,7 +80,7 @@ func (s *Server) parseRange(r *http.Request) (rangeInfo, error) {
 		return rangeInfo{}, errInvalid("invalid tz: " + tz)
 	}
 
-	// A scoped caller always sees only their own user (D33).
+	// Non-members of the "cost" group always see only their own user.
 	user := strings.TrimSpace(q.Get("user"))
 	if sc := scopeFrom(r); sc.userID != "" {
 		if user != "" && user != sc.userID {
@@ -154,7 +154,7 @@ func (s *Server) handleUsers(w http.ResponseWriter, r *http.Request) {
 
 // identity and user are null when absent or unmatched. `scope` tells clients
 // whether the server restricts data to the caller's own user ("self") or not
-// ("all"; no identity, D33).
+// ("all"; no identity or member of the "cost" group).
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	identity := strings.TrimSpace(s.user(r))
 	if identity == "" {
@@ -166,7 +166,20 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"identity": identity, "user": u, "scope": "self"})
+	if u == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"identity": identity, "user": nil, "scope": "self"})
+		return
+	}
+	canViewAll, err := s.store.CanViewAllUsers(r.Context(), u.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	scope := "self"
+	if canViewAll {
+		scope = "all"
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"identity": identity, "user": u, "scope": scope})
 }
 
 func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {

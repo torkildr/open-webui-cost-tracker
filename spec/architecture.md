@@ -46,9 +46,10 @@ Execution order per request, outermost first:
    slash form, and `404`s everything else. Logging sees the full path.
 6. **mux** — Go 1.22 `http.ServeMux` with method-aware patterns. The data
    endpoints are wrapped in `resolveScope`, which maps the identity to an
-   Open WebUI user (one query; `403` when it maps to none) and puts the
-   enforced user id in the request context; `parseRange` applies it to the
-   `user` filter and rejects any other `user` with `403` (D33). `meta`, `me`
+   Open WebUI user (`403` when it maps to none), checks direct membership in
+   the Open WebUI `cost` group, and puts the enforced scope in the request
+   context; `parseRange` applies it to the `user` filter and rejects any other
+   `user` with `403` unless the caller belongs to `cost` (D34). `meta`, `me`
    and `model-image` are not scoped.
 
 ## Request flow (data)
@@ -119,6 +120,7 @@ The host may not have Go/Node installed.
 
 ```sh
 make image        # docker/podman build -t owui-cost-tracker:latest .
+make release      # local ghcr.io/<owner>/<repo>:latest + sha-<short>; no push
 make check        # go vet + svelte-check in the dev containers
 make upgrade      # go get -u + go mod tidy; dev/npm-upgrade.sh bumps each npm package to @latest
 ```
@@ -126,6 +128,9 @@ make upgrade      # go get -u + go mod tidy; dev/npm-upgrade.sh bumps each npm p
 `make upgrade` reverts and reports any npm bump that leaves an invalid tree
 (`npm ls`, e.g. a peer-dependency conflict). Base images and tool pins
 (`Dockerfile`, `compose.dev.yaml`, `dev/api.Dockerfile`) are not touched.
+`make release` derives the GHCR owner/repository from the selected Git remote
+(`origin` by default), and locally builds the same `latest` and short-SHA tags
+used by CI; it does not publish them.
 
 ### CI
 
@@ -143,7 +148,9 @@ against an existing Open WebUI database.
 ## Development stack
 
 `compose.dev.yaml` (driven by the `Makefile`) runs three containers; nothing
-needs to be installed on the host besides Docker or Podman.
+needs to be installed on the host besides Docker or Podman. The Makefile uses
+`sudo` for system Docker when `/var/run/docker.sock` is not writable by the
+current user and `sudo` is available; `SUDO` can override this behavior.
 
 ```
 Browser :5173 ──▶ web (node:24, Vite HMR) ──/api──▶ api (golang:1.27 + air) ──▶ db (postgres:18, mock schema)
